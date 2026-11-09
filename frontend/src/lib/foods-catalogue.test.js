@@ -78,6 +78,16 @@ describe('foods-catalogue: built-in food library', () => {
     expect(hits.some(f => (f.nameEn || '').toLowerCase().includes('chicken'))).toBe(true)
   })
 
+  it('returns nameEn as name when lang is en', () => {
+    const hits = searchBuiltinFoods('chicken', 'en', 5)
+    expect(hits.length).toBeGreaterThan(0)
+    // The top chicken hit should have its English name as `name`
+    const chicken = hits.find(h => (h.nameEn || '').toLowerCase().includes('chicken'))
+    expect(chicken).toBeDefined()
+    expect(chicken.name).toBe(chicken.nameEn)
+    expect(chicken.nameTr).toBeDefined()
+  })
+
   it('matches tags such as supplement or kahvalti', () => {
     const whey = searchBuiltinFoods('whey')
     expect(whey.some(f => f.tags.includes('whey'))).toBe(true)

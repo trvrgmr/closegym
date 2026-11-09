@@ -1,6 +1,6 @@
 /**
  * Built-in curated foods catalogue for instant offline search and standard staples.
- * Values normalized to canonical per100g: { kcal, protein, carbs, fat }.
+ * Values normalized to canonical per100g: { kcal, protein, carbs, fat } .
  */
 
 import defaultFoods from "./default_foods.json";
@@ -9,7 +9,14 @@ export const BUILTIN_FOODS = Object.freeze(defaultFoods);
 
 export function searchBuiltinFoods(query, lang = "tr", limit = 16) {
   const q = String(query || "").trim().toLowerCase();
-  if (!q) return BUILTIN_FOODS.slice(0, limit);
+  if (!q) {
+    return BUILTIN_FOODS.slice(0, limit).map(item => {
+      if (lang === "en" && item.nameEn) {
+        return { ...item, name: item.nameEn, nameTr: item.name };
+      }
+      return item;
+    });
+  }
   const qNorm = q
     .replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u")
     .replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c");
@@ -58,9 +65,25 @@ export function searchBuiltinFoods(query, lang = "tr", limit = 16) {
       score += 150;
     }
 
+    // Small score bonus if the match came from the field matching the query language
+    if (lang === "en" && (nameEnNorm.includes(qNorm) || queryTokens.some(t => nameEnNorm.includes(t)))) {
+      score += 30;
+    } else if (lang === "tr" && (nameNorm.includes(qNorm) || queryTokens.some(t => nameNorm.includes(t)))) {
+      score += 30;
+    }
+
     if (score > 0) scored.push({ item, score });
   }
 
   scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
-  return scored.slice(0, limit).map(s => s.item);
+  return scored.slice(0, limit).map(s => {
+    if (lang === "en" && s.item.nameEn) {
+      return {
+        ...s.item,
+        name: s.item.nameEn,
+        nameTr: s.item.name,
+      };
+    }
+    return s.item;
+  });
 }

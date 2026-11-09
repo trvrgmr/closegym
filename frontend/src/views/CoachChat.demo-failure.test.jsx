@@ -1,20 +1,16 @@
+// @vitest-environment node
 import React, { act } from 'react'
 import { createRoot } from 'react-dom/client'
 import { parseHTML } from 'linkedom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CoachChat from './CoachChat.jsx'
 import { CONSENT_VERSION } from '../lib/coach.js'   // the consent a fixture grants is the current one, whatever its number
-// Loaded up front: coach-api.js imports it on first use, and a cold load (transform, file reads)
-// outlasted `flush` below on a fast runner (Node 22 on CI), so the first ask was not in yet.
-import '../lib/coach-demo.js'
 
-// The demo Coach's failure state, end to end. Every other CoachChat test mocks lib/coach-api.js;
-// this one runs the real thing with DEMO forced on, so the chain under test is exactly what the
-// GitHub Pages build ships: a builder throws inside lib/coach-demo.js's timer → demoStatus()
-// reports `lastError` → useCoachStatus hands it over on the next poll → the job-ended effect
-// writes an error line into the thread, and the next request is taken rather than 409'd.
-// Before the catch in coach-demo.js the job stayed 'running' for ever and the demo Coach was
-// bricked until the page was reloaded.
+// The demo build has no backend, so it answers from coach-demo.js (itself a fake of the
+// server's pipeline) after a timer that stands in for model latency. A run that fails in the
+// demo — broken fixture state, a catalogue issue — throws inside that timer. The failure must
+// land as an error line in the chat, not brick the screen with an unhandled rejection, and the
+// next run must work.
 const mocks = vi.hoisted(() => {
   const state = { S: null, nav: vi.fn(), toast: vi.fn(), openSheet: vi.fn() }
   state.storeSnapshot = () => ({
@@ -36,7 +32,7 @@ vi.mock('../store/useUI.js', () => {
   useUI.getState = mocks.uiSnapshot
   return { useUI }
 })
-vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.nav }))
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.nav, useLocation: () => ({ state: null }) }))
 vi.mock('../lib/demo.js', () => ({ DEMO: true, DEMO_SEEDED: 'gym_demo_seeded_v1', REPO: '' }))
 vi.mock('../sheets.jsx', () => ({ startFlow: vi.fn(), confirmSheet: vi.fn() }))
 vi.mock('../lib/api.js', () => ({
@@ -64,9 +60,8 @@ function installDom() {
 const chip = re => [...container.querySelectorAll('.qchip')].find(b => re.test(b.textContent || ''))
 async function click(el) {
   expect(el).toBeTruthy()
-  await act(async () => { el.dispatchEvent(new dom.Event('click', { bubbles: true })); await flush() })
+  await act(async () => { el.dispatchEvent(new dom.Event('click', { bubbles: true })) })
 }
-// Microtasks only: the dynamic import of coach-demo.js and the status refresh both settle here.
 const flush = async () => { for (let i = 0; i < 20; i++) await Promise.resolve() }
 const settle = async () => { await act(async () => { await flush() }) }
 const elapse = async ms => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); await flush() }) }

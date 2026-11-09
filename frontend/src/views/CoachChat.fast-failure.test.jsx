@@ -33,7 +33,7 @@ vi.mock('../store/useUI.js', () => {
   useUI.getState = mocks.uiSnapshot
   return { useUI }
 })
-vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.nav }))
+vi.mock('react-router-dom', () => ({ useNavigate: () => mocks.nav, useLocation: () => ({ state: null }) }))
 vi.mock('../sheets.jsx', () => ({ startFlow: vi.fn(), confirmSheet: vi.fn() }))
 vi.mock('../coach.css', () => ({}))
 // The server: a start bumps the day's count and the run fails at once, before anyone polls.
@@ -126,11 +126,11 @@ describe('a Coach run that fails before the first poll', () => {
     await mount()
     const ta = container.querySelector('.composer textarea')
     await act(async () => {
-      Object.getOwnPropertyDescriptor(ta.constructor.prototype, 'value').set.call(ta, 'Add more legs please')
+      Object.getOwnPropertyDescriptor(ta.constructor.prototype, 'value').set.call(ta, 'Build me a workout plan with more legs please')
       ta.dispatchEvent(new Event('input', { bubbles: true }))
     })
     await click(container.querySelector('.composer .send'))
-    expect(mocks.S.coach.chat.at(-2)).toMatchObject({ role: 'user', kind: 'text', text: 'Add more legs please' })
+    expect(mocks.S.coach.chat.at(-2)).toMatchObject({ role: 'user', kind: 'text', text: 'Build me a workout plan with more legs please' })
     expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'coach', kind: 'error', text: FAILED })
     expect(mocks.server.last.kind).toBe('create')
   })

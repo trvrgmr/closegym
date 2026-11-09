@@ -10,6 +10,48 @@ const CACHE_KEY = "gym_food_cache_v1";
 const CACHE_MAX = 100;
 const USER_AGENT = "OpenGymTracker-Android/1.0 (contact: info@opengym.local)";
 
+export const TR_FOOD_TOKENS = new Set([
+  "tavuk", "yumurta", "ekmek", "peynir", "pilav", "kofte", "mercimek", "corba", "yogurt", "ayran",
+  "doner", "simit", "borek", "makarna", "pirinc", "sut", "ahududu", "elma", "muz", "armut", "kiraz",
+  "cilek", "karpuz", "kavun", "patates", "domates", "salatalik", "biber", "sogan", "sarimsak",
+  "fasulye", "nohut", "bulgur", "kiyma", "et", "dana", "kuzu", "hindi", "balik", "ton",
+  "somon", "zeytin", "bal", "recel", "tereyagi", "kasar", "lahmacun", "pide", "manti",
+  "dolma", "sarma", "baklava", "kunefe", "lokum", "cay", "kahve", "salata", "tost", "gozleme",
+  "menemen", "sucuk", "pastirma", "kefir", "helva", "tahin", "pekmez", "findik", "ceviz",
+  "badem", "uzum", "kayisi", "incir", "portakal", "mandalina", "limon", "havuc", "ispanak",
+  "kabak", "patlican", "misir", "yulaf", "kurabiye", "kek", "cikolata", "dondurma",
+  "porsiyon", "servis", "adet", "dilim", "bardak", "kasik", "tabak"
+]);
+
+export function detectQueryLang(query) {
+  const q = String(query || "").trim();
+  if (!q) return "en";
+
+  // Check for Turkish specific characters
+  if (/[çğıöşüÇĞIİÖŞÜ]/.test(q)) {
+    return "tr";
+  }
+
+  // ASCII folding and tokenization
+  const folded = q
+    .replace(/İ/g, "i").replace(/I/g, "i").replace(/ı/g, "i")
+    .replace(/Ğ/g, "g").replace(/ğ/g, "g")
+    .replace(/Ü/g, "u").replace(/ü/g, "u")
+    .replace(/Ş/g, "s").replace(/ş/g, "s")
+    .replace(/Ö/g, "o").replace(/ö/g, "o")
+    .replace(/Ç/g, "c").replace(/ç/g, "c")
+    .toLowerCase();
+
+  const words = folded.split(/[^a-z0-9]+/).filter(Boolean);
+  for (const w of words) {
+    if (TR_FOOD_TOKENS.has(w)) {
+      return "tr";
+    }
+  }
+
+  return "en";
+}
+
 function loadCache() {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
@@ -52,10 +94,17 @@ export function getCachedFood(key) {
  * Normalizes Open Food Facts product JSON to OpenGym nutrition schema.
  * Safely parses nutriments with 0 fallback and combines brands if product_name is empty.
  */
-export function normalizeOffProduct(p) {
+export function normalizeOffProduct(p, lang) {
   if (!p) return null;
   const brand = p.brands ? String(p.brands).split(",")[0].trim() : "";
-  let name = p.product_name || p.product_name_en || p.generic_name || p.product_name_tr || "";
+  let name = "";
+  if (lang === "tr") {
+    name = p.product_name_tr || p.product_name || p.product_name_en || p.generic_name_tr || p.generic_name || "";
+  } else if (lang === "en") {
+    name = p.product_name_en || p.product_name || p.product_name_tr || p.generic_name_en || p.generic_name || "";
+  } else {
+    name = p.product_name || p.product_name_en || p.generic_name || p.product_name_tr || "";
+  }
   name = String(name).trim();
 
   // Eğer ürün adı boşsa brands ile product_name birleşimini veya brands göster
@@ -226,13 +275,16 @@ function dedupeWger(items) {
  * Open Food Facts search API with mandatory User-Agent, robust error logging,
  * and reliable endpoint cascade (.org primary with .net mirror & ASCII fallback).
  */
-export async function searchOpenFoodFacts(query, signal) {
+export async function searchOpenFoodFacts(query, signal, lang = "tr") {
   const q = String(query || "").trim();
   if (!q) return [];
   console.log("OFF API İstek Atılıyor:", q);
 
-  const primaryUrl = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=code,product_name,brands,nutriments,serving_size,image_front_small_url`;
-  const mirrorUrl = `https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=code,product_name,brands,nutriments,serving_size,image_front_small_url`;
+  const fields = "code,product_name,product_name_tr,product_name_en,generic_name,generic_name_tr,generic_name_en,brands,nutriments,serving_size,serving_quantity,image_front_small_url";
+  const lc = lang || "tr";
+
+  const primaryUrl = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${fields}&lc=${encodeURIComponent(lc)}`;
+  const mirrorUrl = `https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=20&fields=${fields}&lc=${encodeURIComponent(lc)}`;
 
   // ASCII-normalized query for non-ASCII characters to avoid CGI 503 errors
   const asciiQ = q.replace(/ğ/g, "g").replace(/Ğ/g, "G")
@@ -244,8 +296,8 @@ export async function searchOpenFoodFacts(query, signal) {
 
   const urls = [primaryUrl, mirrorUrl];
   if (asciiQ !== q) {
-    urls.push(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(asciiQ)}&search_simple=1&action=process&json=1&page_size=20&fields=code,product_name,brands,nutriments,serving_size,image_front_small_url`);
-    urls.push(`https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(asciiQ)}&search_simple=1&action=process&json=1&page_size=20&fields=code,product_name,brands,nutriments,serving_size,image_front_small_url`);
+    urls.push(`https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(asciiQ)}&search_simple=1&action=process&json=1&page_size=20&fields=${fields}&lc=${encodeURIComponent(lc)}`);
+    urls.push(`https://world.openfoodfacts.net/cgi/search.pl?search_terms=${encodeURIComponent(asciiQ)}&search_simple=1&action=process&json=1&page_size=20&fields=${fields}&lc=${encodeURIComponent(lc)}`);
   }
 
   for (const url of urls) {
@@ -261,7 +313,7 @@ export async function searchOpenFoodFacts(query, signal) {
       const data = await res.json();
       console.log("OFF API Sonuç Sayısı:", data.products?.length || 0);
       if (Array.isArray(data.products) && data.products.length > 0) {
-        return data.products.map(normalizeOffProduct).filter(Boolean);
+        return data.products.map(p => normalizeOffProduct(p, lc)).filter(Boolean);
       }
     } catch (err) {
       console.error("OFF API Network/Parse Hatası:", err?.message || err);
@@ -274,14 +326,17 @@ export async function searchOpenFoodFacts(query, signal) {
 /**
  * Open Food Facts barcode API lookup
  */
-export async function lookupBarcodeOpenFoodFacts(barcode, signal) {
+export async function lookupBarcodeOpenFoodFacts(barcode, signal, lang = "tr") {
   const code = String(barcode || "").trim();
   if (!code) return null;
   console.log("OFF Barkod İstek Atılıyor:", code);
 
+  const fields = "code,product_name,product_name_tr,product_name_en,generic_name,generic_name_tr,generic_name_en,brands,nutriments,serving_size,serving_quantity,image_front_small_url";
+  const lc = lang || "tr";
+
   const urls = [
-    `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=code,product_name,brands,nutriments,serving_size,image_front_small_url`,
-    `https://world.openfoodfacts.net/api/v2/product/${encodeURIComponent(code)}.json?fields=code,product_name,brands,nutriments,serving_size,image_front_small_url`,
+    `https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}&lc=${encodeURIComponent(lc)}`,
+    `https://world.openfoodfacts.net/api/v2/product/${encodeURIComponent(code)}.json?fields=${fields}&lc=${encodeURIComponent(lc)}`,
   ];
 
   for (const url of urls) {
@@ -296,7 +351,7 @@ export async function lookupBarcodeOpenFoodFacts(barcode, signal) {
       }
       const data = await res.json();
       if (data.status === 1 && data.product) {
-        return normalizeOffProduct(data.product);
+        return normalizeOffProduct(data.product, lc);
       }
     } catch (err) {
       console.error("OFF Barkod Hatası:", err?.message || err);
@@ -341,7 +396,7 @@ export async function searchUsda(query, signal) {
 /**
  * Looks up a barcode across local cache, custom foods, and Open Food Facts.
  */
-export async function lookupBarcode(barcode, customFoods = [], signal) {
+export async function lookupBarcode(barcode, customFoods = [], signal, lang = "tr") {
   const code = String(barcode || "").trim();
   if (!code) return null;
 
@@ -354,18 +409,21 @@ export async function lookupBarcode(barcode, customFoods = [], signal) {
   if (cached) return cached;
 
   // 3. Query Open Food Facts API
-  const item = await lookupBarcodeOpenFoodFacts(code, signal);
+  const item = await lookupBarcodeOpenFoodFacts(code, signal, lang);
   if (item) cacheFoodItem(item);
   return item;
 }
 
 /**
  * Searches external food libraries with priority cascade:
- * Yerel Veritabanı -> Wger Dataset -> Open Food Facts -> USDA / Diyetkolik.
+ * For 'tr': Yerel Veritabanı -> Diyetkolik -> Open Food Facts -> Wger -> USDA
+ * For 'en': Yerel Veritabanı -> USDA -> Open Food Facts -> Wger (Diyetkolik skipped)
  */
-export async function searchExternalFoods(query, lang = "tr", signal) {
+export async function searchExternalFoods(query, lang = "auto", signal) {
   const q = String(query || "").trim();
   if (!q) return [];
+
+  const resolvedLang = (!lang || lang === "auto") ? detectQueryLang(q) : lang;
 
   const results = [];
   const seenNames = new Set();
@@ -379,7 +437,7 @@ export async function searchExternalFoods(query, lang = "tr", signal) {
   };
 
   // 1. Instant built-in catalogue matches (0 latency offline)
-  const localHits = searchBuiltinFoods(q, lang, 8);
+  const localHits = searchBuiltinFoods(q, resolvedLang, 8);
   for (const h of localHits) {
     pushUnique({
       ...h,
@@ -391,11 +449,11 @@ export async function searchExternalFoods(query, lang = "tr", signal) {
     });
   }
 
-  // 2. Query Wger, Open Food Facts, USDA, Diyetkolik in parallel
+  // 2. Query external sources
   const wgerPromise = searchWger(q, signal);
-  const offPromise = searchOpenFoodFacts(q, signal);
+  const offPromise = searchOpenFoodFacts(q, signal, resolvedLang);
   const usdaPromise = searchUsda(q, signal);
-  const diyetkolikPromise = (async () => {
+  const diyetkolikPromise = (resolvedLang === "tr") ? (async () => {
     try {
       const res = await fetch(`/api/nutrition/diyetkolik?q=${encodeURIComponent(q)}`, {
         signal: signal || AbortSignal.timeout(4000),
@@ -406,7 +464,7 @@ export async function searchExternalFoods(query, lang = "tr", signal) {
     } catch {
       return [];
     }
-  })();
+  })() : Promise.resolve([]);
 
   const [wgerHits, offHits, usdaHits, dkHits] = await Promise.all([
     wgerPromise,
@@ -415,28 +473,45 @@ export async function searchExternalFoods(query, lang = "tr", signal) {
     diyetkolikPromise,
   ]);
 
-  // Priority cascade: Wger Dataset -> Open Food Facts -> USDA -> Diyetkolik
-  for (const item of wgerHits) {
-    cacheFoodItem(item);
-    pushUnique(item);
-  }
-  for (const item of offHits) {
-    cacheFoodItem(item);
-    pushUnique(item);
-  }
-  for (const item of usdaHits) {
-    cacheFoodItem(item);
-    pushUnique(item);
-  }
-  for (const item of dkHits) {
-    cacheFoodItem(item);
-    pushUnique(item);
+  if (resolvedLang === "en") {
+    // English cascade: USDA -> Open Food Facts -> Wger
+    for (const item of usdaHits) {
+      cacheFoodItem(item);
+      pushUnique(item);
+    }
+    for (const item of offHits) {
+      cacheFoodItem(item);
+      pushUnique(item);
+    }
+    for (const item of wgerHits) {
+      cacheFoodItem(item);
+      pushUnique(item);
+    }
+  } else {
+    // Turkish cascade: Diyetkolik -> Open Food Facts -> Wger -> USDA
+    for (const item of dkHits) {
+      cacheFoodItem(item);
+      pushUnique(item);
+    }
+    for (const item of offHits) {
+      cacheFoodItem(item);
+      pushUnique(item);
+    }
+    for (const item of wgerHits) {
+      cacheFoodItem(item);
+      pushUnique(item);
+    }
+    for (const item of usdaHits) {
+      cacheFoodItem(item);
+      pushUnique(item);
+    }
   }
 
   return results;
 }
 
 export const foodApiService = {
+  detectQueryLang,
   searchOpenFoodFacts,
   lookupBarcodeOpenFoodFacts,
   searchWger,

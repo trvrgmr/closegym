@@ -462,4 +462,97 @@ describe('Nutrition view, food logging, goals & history flows', () => {
     expect(sheet).not.toBeNull()
     expect(sheet.querySelector('h3')?.textContent).toBe('Daily goals')
   })
-})
+  it("handles unified quantity input row: unit conversion, dynamic macro scaling, empty disable, and clean log format", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ results: [], products: [] }) });
+    vi.useFakeTimers()
+    const today = todayISO()
+    renderApp()
+
+    // Open Add to Lunch sheet
+    act(() => {
+      host.querySelector(".nutr-meal[data-meal=\"lunch\"] .card-head > .iconbtn").click()
+    })
+    const sheet = host.querySelector("#modal-root .sheet")
+    expect(sheet).not.toBeNull()
+
+    // Search for Ahududu (which has gramsPerServing: 80, per100g: { kcal: 52, ... })
+    const searchInput = sheet.querySelector("input[aria-label=\"Search foods & dishes\"]")
+    act(() => {
+      setInputValue(searchInput, "Ahududu")
+    })
+    await act(async () => {
+      vi.advanceTimersByTime(400)
+    })
+
+    const candidate = sheet.querySelector(".nutr-food-row")
+    expect(candidate).not.toBeNull()
+    expect(candidate.textContent).toContain("Ahududu")
+
+    // Pick candidate
+    act(() => {
+      candidate.querySelector(".nutr-food-main").click()
+    })
+
+    const pickPanel = sheet.querySelector("[data-pick-panel]")
+    expect(pickPanel).not.toBeNull()
+
+    // 1. Picking per100g food shows amount input defaulting to gramsPerServing (80) and unit 'g'
+    const amountInput = pickPanel.querySelector("input[aria-label=\"Amount\"]")
+    expect(amountInput).not.toBeNull()
+    expect(amountInput.value).toBe("80")
+
+    const gPill = pickPanel.querySelector(".nutr-unit-pill[aria-checked=\"true\"]")
+    expect(gPill.textContent.trim()).toBe("g")
+
+    // 2. Typing 150 updates the kcal preview
+    act(() => {
+      setInputValue(amountInput, "150")
+    })
+    const preview = pickPanel.querySelector(".nutr-pick-preview")
+    // 52 kcal / 100g * 1.5 = 78 kcal
+    expect(preview.textContent).toContain("78 kcal")
+
+    // 3. Switching unit to serving converts amount (150 g / 80 gps = 1.88 servings, NOT 150)
+    const pills = pickPanel.querySelectorAll(".nutr-unit-pill")
+    const servingPill = [...pills].find(p => p.textContent.includes("servis / adet") || p.textContent.includes("serving"))
+    expect(servingPill).toBeDefined()
+    act(() => {
+      servingPill.click()
+    })
+    expect(amountInput.value).toBe("1.88")
+
+    // 4. Switching back to g converts servings * gps (1.88 * 80 = 150)
+    const gramPill = [...pills].find(p => p.textContent.trim() === "g")
+    act(() => {
+      gramPill.click()
+    })
+    expect(amountInput.value).toBe("150")
+
+    // 5. Empty amount disables the Add button
+    const addBtn = [...pickPanel.querySelectorAll("button.btn.primary")].find(b => b.textContent.includes("Add to Lunch"))
+    expect(addBtn.disabled).toBe(false)
+    act(() => {
+      setInputValue(amountInput, "")
+    })
+    expect(addBtn.disabled).toBe(true)
+
+    // Re-enter 150 g and add to lunch
+    act(() => {
+      setInputValue(amountInput, "150")
+    })
+    expect(addBtn.disabled).toBe(false)
+    act(() => {
+      addBtn.click()
+    })
+
+    // 6. Verify logged entry format in store: qty = 1, serving = "150 g"
+    const lunchItems = nutritionDay(useStore.getState().S, today).meals.lunch
+    const loggedItem = lunchItems.find(it => it.name.includes("Ahududu"))
+    expect(loggedItem).toBeDefined()
+    expect(loggedItem.qty).toBe(1)
+    expect(loggedItem.serving).toBe("150 g")
+    expect(loggedItem.kcal).toBe(78)
+
+    vi.useRealTimers()
+  })
+});

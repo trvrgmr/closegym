@@ -33,6 +33,7 @@ import {
 import { AdaptProposal, adaptTitle } from '../components/WorkoutCoachSheet.jsx'
 import { insightsFor, sessionInsights } from '../lib/coach-insights.js'
 import { useCoachStatus, requestReview, requestDebrief, requestPlan, refinePlan, askCoach, resolvePending, cohortStats, setCohortShare, jobErrorText, awaitedJob, settleAwaited, JOB_ERRORS, ensureAiConsent, isDeclined } from '../lib/coach-api.js'
+import { detectCoachIntent } from '../lib/coach-intent.js'
 import { AiConsentSection } from '../components/CoachConsentSheet.jsx'
 import { useCoachGate } from '../lib/use-coach-gate.js'
 import { confirmSheet } from '../sheets.jsx'
@@ -130,13 +131,23 @@ export default function CoachChat() {
     if (!msg || busy) return
     setBusy(true)
     try {
-      // A message about a proposed plan refines it. With no plan at all — the first attempt
-      // failed, or nothing was ever built — the message asks for one; a review would only
-      // answer that there is no workout to look at, which is how people got stuck. Anything else
-      // is a question, answered in words (`ask`): "how long should I rest?" is not a request to
-      // review the whole plan. A review is the chip and the menu's, as it always was.
-      if (pending?.kind === 'create' || !(S.routines || []).length) await refinePlan(msg)
-      else await askCoach(msg)
+      // Mod B: If there is an active proposed plan draft, user messages refine it.
+      if (pending?.kind === 'create') {
+        await refinePlan(msg)
+      } else {
+        const intent = detectCoachIntent(msg)
+        if (intent === 'create_plan') {
+          // Mod B: User explicitly requested program or routine creation / generation
+          await refinePlan(msg)
+        } else if (intent === 'review_plan' && (S.routines || []).length > 0) {
+          // Explicit routine review / modification requested and routines exist
+          await requestReview(msg)
+        } else {
+          // Mod A: Default for all questions, nutritional queries, advice, or general conversation.
+          // Questions route to askCoach even if the user does not have any routines yet.
+          await askCoach(msg)
+        }
+      }
       update(s => appendChat(s, { role: 'user', kind: 'text', text: msg }))
       setText('')
       setExpanded(false)
@@ -165,6 +176,7 @@ export default function CoachChat() {
     ? t('How did my {0} session go?', lastWorkout.name)
     : t('How did my last workout go?'))
   const askNewPlan = () => ask(() => requestPlan(coach.profile), t('Build me a fresh plan from my answers.'))
+  const askDesignPlan = () => ask(() => requestPlan(coach.profile), t('Design a new training program tailored to my goals and data'))
   const askImprove = r => ask(
     () => requestReview(t('Focus only on my routine “{0}”. Improve it: exercise choice, order, sets and reps, rep ranges, progression. Leave the other routines alone.', r.name)),
     t('Improve my routine “{0}”.', r.name))
@@ -174,10 +186,10 @@ export default function CoachChat() {
     const p = loc.state?.prompt
     if (p && ready && !job && !busy) {
       try { nav(".", { replace: true, state: {} }) } catch {}
-      if (p === t("Weekly analysis")) {
-        askPrompt(t("Son 7 günlük kalori ve antrenman performansımı analiz et"))
-      } else if (p === t("Macro status")) {
-        askPrompt(t("Bugünkü makrolarım antrenman hacmime uygun mu?"))
+      if (p === t("Weekly analysis") || p === "Son 7 günlük kalori ve antrenman performansımı analiz et") {
+        askPrompt(t("How is my training progress over the past week?"))
+      } else if (p === t("Macro status") || p === "Bugünkü makrolarım antrenman hacmime uygun mu?") {
+        askPrompt(t("Are my calories and protein aligned with my goals?"))
       } else if (p === t("Ask Coach")) {
         setExpanded(true)
       } else {
@@ -198,6 +210,7 @@ export default function CoachChat() {
   const showHistory = () => openSheet(close => <HistorySheet S={S} close={close} openSheet={openSheet} />)
   const showCohort = () => openSheet(() => <CohortSheet S={S} update={update} toast={toast} />)
 
+  const hasConversationalChat = (coach.chat || []).some(m => m.kind !== 'intake')
   const idle = !job && !pending
   const menu = () => openSheet(close => <div className="chat-menu">
     <h3>{t('Coach')}</h3>
@@ -244,7 +257,13 @@ export default function CoachChat() {
     </div>
 
     <div className="msgs">
-      <Bubble role="coach">{t('Hi, I’m your Coach. I build your plan from your answers and adjust it from what you actually log. Nothing changes until you say so.')}</Bubble>
+      <Bubble role="coach">{t('Hi, I’m your Coach. By default, I analyze your training progress and nutrition data, answering your questions scientifically. When you want, I can also design a new training program tailored to your goals and data. Nothing changes until you say so.')}</Bubble>
+
+      {!hasConversationalChat && (
+        <div className="chat-empty" style={{ textAlign: 'center', opacity: 0.8, padding: '12px 16px' }}>
+          {t('Choose a prompt below or ask any question to get started.')}
+        </div>
+      )}
 
       {(coach.chat || []).map(m => <Message key={m.id} m={m} S={S} profile={coach.profile} openSheet={openSheet} />)}
 
@@ -264,13 +283,14 @@ export default function CoachChat() {
 
     <div className="composer">
       {idle && !busy && <div className="chips-row">
+        <button className="qchip" onClick={() => askPrompt(t('How is my training progress over the past week?'))}><Icon name="chart" />{t('How is my training progress over the past week?')}</button>
+        <button className="qchip" onClick={() => askPrompt(t('Are my calories and protein aligned with my goals?'))}><Icon name="nutrition" />{t('Are my calories and protein aligned with my goals?')}</button>
+        <button className="qchip" onClick={() => askPrompt(t('What can I improve in my data to accelerate progress?'))}><Icon name="sparkles" />{t('What can I improve in my data to accelerate progress?')}</button>
+        <button className="qchip" onClick={askDesignPlan}><Icon name="clipboard" />{t('Design a new training program tailored to my goals and data')}</button>
         <button className="qchip" onClick={askReview}><Icon name="sparkles" />{t('Review my training')}</button>
         {!!lastWorkout && <button className="qchip" onClick={askDebrief}><Icon name="checkCircle" />{t('Last workout')}</button>}
         {!!(S.routines || []).length && <button className="qchip" onClick={pickRoutine}><Icon name="wrench" />{t('Improve a routine')}</button>}
         {community && <button className="qchip" onClick={showCohort}><Icon name="person" />{t('Compare')}</button>}
-        <button className="qchip" onClick={() => askPrompt(t('Son 7 günlük kalori ve antrenman performansımı analiz et'))}><Icon name="chart" />{t('Son 7 günlük kalori ve antrenman performansımı analiz et')}</button>
-        <button className="qchip" onClick={() => askPrompt(t('Bugünkü makrolarım antrenman hacmime uygun mu?'))}><Icon name="nutrition" />{t('Bugünkü makrolarım antrenman hacmime uygun mu?')}</button>
-        <button className="qchip" onClick={() => askPrompt(t('Güç artışı / toparlanma için beslenmemde neyi düzeltmeliyim?'))}><Icon name="flame" />{t('Güç artışı / toparlanma için beslenmemde neyi düzeltmeliyim?')}</button>
       </div>}
       <div className={'composer-in' + (expanded ? ' tall' : '')}>
         <ChatInput value={text} onChange={setText} onSend={send} placeholder={placeholder} disabled={!!job}

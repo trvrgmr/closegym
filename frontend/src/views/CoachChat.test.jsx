@@ -10,7 +10,7 @@ import { todayISO } from '../lib/format.js'
 // The chat is where a plan is imported. These pin that the Import button applies the pending
 // plan through the store, writes the decision into the thread, and leaves today startable.
 const mocks = vi.hoisted(() => {
-  const state = { S: null, pending: null, job: null, community: false, maxMessageLen: 2200, nav: vi.fn(), toast: vi.fn(), openSheet: vi.fn(), refresh: vi.fn(), askCoach: vi.fn(() => Promise.resolve({})) }
+  const state = { S: null, pending: null, job: null, community: false, maxMessageLen: 2200, nav: vi.fn(), toast: vi.fn(), openSheet: vi.fn(), refresh: vi.fn(), askCoach: vi.fn(() => Promise.resolve({})), requestPlan: vi.fn(() => Promise.resolve({})) }
   state.storeSnapshot = () => ({
     S: state.S,
     user: { id: 'u1' },
@@ -39,6 +39,7 @@ vi.mock('../lib/coach-api.js', () => ({
   resolvePending: vi.fn(() => Promise.resolve({})),
   refinePlan: vi.fn(() => Promise.resolve({})),
   askCoach: (...a) => mocks.askCoach(...a),
+  requestPlan: (...a) => mocks.requestPlan(...a),
   requestReview: vi.fn(() => Promise.resolve({})),
   requestDebrief: vi.fn(() => Promise.resolve({})),
   cohortStats: vi.fn(() => Promise.resolve({ ok: false, enabled: true, sharing: false })),
@@ -234,17 +235,65 @@ describe('the Coach chat', () => {
     expect(byText(/Review my training/)).toBeFalsy()
   })
 
-  it('offers sports nutrition starter chips and triggers askCoach when clicked', async () => {
+  it('displays the updated Coach identity and empty state helper when there is no chat history', async () => {
     await mount(null)
-    const c1 = byText(/Son 7 günlük kalori ve antrenman performansımı analiz et/)
-    const c2 = byText(/Bugünkü makrolarım antrenman hacmime uygun mu\?/)
-    const c3 = byText(/Güç artışı \/ toparlanma için beslenmemde neyi düzeltmeliyim\?/)
-    expect(c1).toBeTruthy()
-    expect(c2).toBeTruthy()
-    expect(c3).toBeTruthy()
-    await click(c1)
-    expect(mocks.askCoach).toHaveBeenCalledWith('Son 7 günlük kalori ve antrenman performansımı analiz et')
-    expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'user', kind: 'text', text: 'Son 7 günlük kalori ve antrenman performansımı analiz et' })
+    expect(container.textContent).toContain('analyze your training progress and nutrition data')
+    expect(container.textContent).toContain('design a new training program')
+    expect(container.textContent).toContain('Choose a prompt below or ask any question to get started.')
+  })
+
+  it('offers the 4 primary quick-action chips and triggers askCoach or requestPlan when clicked', async () => {
+    await mount(null)
+    expect(byText(/How is my training progress over the past week\?/)).toBeTruthy()
+    expect(byText(/Are my calories and protein aligned with my goals\?/)).toBeTruthy()
+    expect(byText(/What can I improve in my data to accelerate progress\?/)).toBeTruthy()
+    expect(byText(/Design a new training program tailored to my goals and data/)).toBeTruthy()
+
+    // Chip 1: Training progress analysis (Mode A) -> askCoach
+    await click(byText(/How is my training progress over the past week\?/))
+    expect(mocks.askCoach).toHaveBeenCalledWith('How is my training progress over the past week?')
+    expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'user', kind: 'text', text: 'How is my training progress over the past week?' })
+
+    // Chip 2: Nutrition analysis (Mode A) -> askCoach
+    await click(byText(/Are my calories and protein aligned with my goals\?/))
+    expect(mocks.askCoach).toHaveBeenCalledWith('Are my calories and protein aligned with my goals?')
+    expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'user', kind: 'text', text: 'Are my calories and protein aligned with my goals?' })
+
+    // Chip 3: Cross-data improvement (Mode A) -> askCoach
+    await click(byText(/What can I improve in my data to accelerate progress\?/))
+    expect(mocks.askCoach).toHaveBeenCalledWith('What can I improve in my data to accelerate progress?')
+    expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'user', kind: 'text', text: 'What can I improve in my data to accelerate progress?' })
+
+    // Chip 4: On-demand program design (Mode B) -> requestPlan
+    await click(byText(/Design a new training program tailored to my goals and data/))
+    expect(mocks.requestPlan).toHaveBeenCalledWith(mocks.S.coach.profile)
+    expect(mocks.S.coach.chat.at(-1)).toMatchObject({ role: 'user', kind: 'text', text: 'Design a new training program tailored to my goals and data' })
+  })
+
+  it('renders and triggers the 4 primary quick-action chips in Turkish when locale is tr', async () => {
+    const { _setLangState } = await import('../lib/i18n-core.js')
+    const tr = (await import('../locales/tr.js')).default
+    _setLangState('tr', tr, null, null)
+    try {
+      await mount(null)
+      expect(byText(/Son haftadaki antrenman ilerlememi nasıl buluyorsun\?/)).toBeTruthy()
+      expect(byText(/Kalori ve protein dengem hedeflerimle uyumlu mu\?/)).toBeTruthy()
+      expect(byText(/Gelişimimi hızlandırmak için verilerimde neyi iyileştirebilirim\?/)).toBeTruthy()
+      expect(byText(/Hedeflerime ve verilerime uygun yeni bir antrenman programı tasarla/)).toBeTruthy()
+
+      // Empty state guidance in Turkish
+      expect(container.textContent).toContain('Başlamak için aşağıdaki hızlı aksiyonlardan birini seçebilir veya dilediğin soruyu yazabilirsin.')
+
+      // Trigger Turkish chip 1
+      await click(byText(/Son haftadaki antrenman ilerlememi nasıl buluyorsun\?/))
+      expect(mocks.askCoach).toHaveBeenCalledWith('Son haftadaki antrenman ilerlememi nasıl buluyorsun?')
+
+      // Trigger Turkish chip 4 (Mode B) -> requestPlan
+      await click(byText(/Hedeflerime ve verilerime uygun yeni bir antrenman programı tasarla/))
+      expect(mocks.requestPlan).toHaveBeenCalledWith(mocks.S.coach.profile)
+    } finally {
+      _setLangState('en', {}, null, null)
+    }
   })
 
   it('offers the comparison only when the instance allows it', async () => {

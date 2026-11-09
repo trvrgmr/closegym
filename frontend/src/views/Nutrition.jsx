@@ -315,62 +315,6 @@ export default function Nutrition() {
         </div>
       </div>
 
-      <div className="card nutr-history" data-nutrition-history>
-        <CardHead
-          icon="chart"
-          tint="var(--acc)"
-          title={t('Last 7 days')}
-          sub={loggedHist.length > 0 ? t('{0} kcal avg', fmtNum(avgKcal)) : t('Goal {0} kcal', fmtNum(goals.kcal))}
-          action={
-            <button
-              type="button"
-              className="iconbtn"
-              data-open-history
-              aria-label={t('History')}
-              onClick={openHistory}
-            >
-              <Icon name="chevronRight" />
-            </button>
-          }
-        />
-        <div className="nutr-hist-grid" role="group" aria-label={t('Last 7 days')}>
-          {historyDays.map(d => {
-            const dow = new Date(d.date + 'T12:00:00').getDay()
-            const dayNum = Number(d.date.slice(8, 10))
-            const isSel = d.date === activeDate
-            const isToday = d.date === todayKey
-            const fillPct = d.kcal > 0 ? Math.min(100, Math.max(6, Math.round((d.kcal / histScaleMax) * 1000) / 10)) : 0
-            return (
-              <button
-                key={d.date}
-                type="button"
-                className={
-                  'nutr-hday' +
-                  (isSel ? ' sel' : '') +
-                  (isToday ? ' today' : '') +
-                  (d.over ? ' over' : '') +
-                  (d.logged ? ' has' : '')
-                }
-                data-hist-date={d.date}
-                aria-pressed={isSel}
-                aria-label={`${fmtDate(d.date, true)}: ${t('{0} of {1} kcal', fmtNum(d.kcal), fmtNum(d.goalKcal))}`}
-                onClick={() => setSelectedDate(d.date)}
-              >
-                <span className="nutr-hval" aria-hidden="true">
-                  {d.logged ? fmtNum(d.kcal) : '·'}
-                </span>
-                <span className="nutr-hbar-t" aria-hidden="true">
-                  {goalLinePct > 0 && <span className="nutr-hbar-goal" style={{ bottom: `${goalLinePct}%` }} />}
-                  {fillPct > 0 && <span className="nutr-hbar-f" style={{ height: `${fillPct}%` }} />}
-                </span>
-                <span className="nutr-hdow" aria-hidden="true">{t(DAYS[dow])}</span>
-                <span className="nutr-hnum" aria-hidden="true">{dayNum}</span>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
       <div className="nutr-sec-row">
         <h4 className="sec">{t('Meals')}</h4>
         {showCopyDay && (
@@ -459,6 +403,62 @@ export default function Nutrition() {
           </div>
         )
       })}
+
+      <div className="card nutr-history" data-nutrition-history>
+        <CardHead
+          icon="chart"
+          tint="var(--acc)"
+          title={t('Last 7 days')}
+          sub={loggedHist.length > 0 ? t('{0} kcal avg', fmtNum(avgKcal)) : t('Goal {0} kcal', fmtNum(goals.kcal))}
+          action={
+            <button
+              type="button"
+              className="iconbtn"
+              data-open-history
+              aria-label={t('History')}
+              onClick={openHistory}
+            >
+              <Icon name="chevronRight" />
+            </button>
+          }
+        />
+        <div className="nutr-hist-grid" role="group" aria-label={t('Last 7 days')}>
+          {historyDays.map(d => {
+            const dow = new Date(d.date + 'T12:00:00').getDay()
+            const dayNum = Number(d.date.slice(8, 10))
+            const isSel = d.date === activeDate
+            const isToday = d.date === todayKey
+            const fillPct = d.kcal > 0 ? Math.min(100, Math.max(6, Math.round((d.kcal / histScaleMax) * 1000) / 10)) : 0
+            return (
+              <button
+                key={d.date}
+                type="button"
+                className={
+                  'nutr-hday' +
+                  (isSel ? ' sel' : '') +
+                  (isToday ? ' today' : '') +
+                  (d.over ? ' over' : '') +
+                  (d.logged ? ' has' : '')
+                }
+                data-hist-date={d.date}
+                aria-pressed={isSel}
+                aria-label={`${fmtDate(d.date, true)}: ${t('{0} of {1} kcal', fmtNum(d.kcal), fmtNum(d.goalKcal))}`}
+                onClick={() => setSelectedDate(d.date)}
+              >
+                <span className="nutr-hval" aria-hidden="true">
+                  {d.logged ? fmtNum(d.kcal) : '·'}
+                </span>
+                <span className="nutr-hbar-t" aria-hidden="true">
+                  {goalLinePct > 0 && <span className="nutr-hbar-goal" style={{ bottom: `${goalLinePct}%` }} />}
+                  {fillPct > 0 && <span className="nutr-hbar-f" style={{ height: `${fillPct}%` }} />}
+                </span>
+                <span className="nutr-hdow" aria-hidden="true">{t(DAYS[dow])}</span>
+                <span className="nutr-hnum" aria-hidden="true">{dayNum}</span>
+              </button>
+            )
+          })}
+        </div>
+      </div>
     </div>
   )
 }

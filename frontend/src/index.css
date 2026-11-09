@@ -3452,3 +3452,10 @@ button.wl-summary{width:100%;padding:0 0 10px;text-align:start;border-radius:var
 .home-nutr-pill:active{transform:scale(var(--press-scale))}
 .home-nutr-pill .icn{font-size:var(--fs-caption);flex:none}
 
+
+.nutr-qty-row{display:flex;gap:8px;align-items:stretch;margin-block:6px}
+.nutr-qty-input{flex:1;min-width:0;height:44px;padding-inline:14px;border-radius:10px;border:var(--hair) solid var(--sep);background:var(--surface-2);color:var(--label);font-size:var(--fs-title3);font-weight:700;font-variant-numeric:tabular-nums}
+.nutr-unit-pills{display:inline-flex;padding:3px;background:var(--surface-2);border-radius:10px;border:var(--hair) solid var(--sep);gap:3px;align-items:center}
+.nutr-unit-pill{min-height:36px;padding-inline:12px;border:0;border-radius:8px;background:none;color:var(--label-2);font-size:var(--fs-footnote);font-weight:600;cursor:pointer;transition:background-color var(--fast) var(--ease),color var(--fast) var(--ease)}
+.nutr-unit-pill.on{background:var(--surface);color:var(--label);box-shadow:0 1px 3px rgba(0,0,0,.08)}
+.nutr-unit-static{display:inline-flex;align-items:center;padding-inline:14px;border-radius:10px;background:var(--surface-2);border:var(--hair) solid var(--sep);color:var(--label-2);font-size:var(--fs-footnote);font-weight:600}

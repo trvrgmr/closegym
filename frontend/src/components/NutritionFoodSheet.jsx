@@ -79,11 +79,44 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
   const [externalHits, setExternalHits] = useState([])
   const [searching, setSearching] = useState(false)
 
-  // Selected food item for serving / gram scaling preview
+  // Selected food item for compound amount & unit scaling preview
   const [picked, setPicked] = useState(null)
-  const [scaleMode, setScaleMode] = useState('servings') // 'servings' | 'grams'
-  const [pickQty, setPickQty] = useState(1)
-  const [pickGrams, setPickGrams] = useState(100)
+  const [amountText, setAmountText] = useState('100')
+  const [unit, setUnit] = useState('g') // 'g' | 'serving'
+
+  const setupPick = food => {
+    if (!food) {
+      setPicked(null)
+      return
+    }
+    setPicked(food)
+    const canGrams = Boolean(food.per100g || (food.gramsPerServing > 0 && food.kcal != null))
+    if (canGrams) {
+      setUnit('g')
+      const initialGrams = food.gramsPerServing || 100
+      setAmountText(String(initialGrams))
+    } else {
+      setUnit('serving')
+      setAmountText('1')
+    }
+  }
+
+  const handleUnitChange = newUnit => {
+    if (!picked || newUnit === unit) return
+    const rawVal = parseFloat(String(amountText).replace(',', '.'))
+    const currentVal = !isNaN(rawVal) && rawVal > 0 ? rawVal : 0
+    const gps = picked.gramsPerServing || 100
+
+    if (newUnit === 'serving') {
+      const s = currentVal > 0 ? Math.round((currentVal / gps) * 100) / 100 : 1
+      setAmountText(String(s))
+      setUnit('serving')
+    } else {
+      const g = currentVal > 0 ? Math.round(currentVal * gps) : gps
+      setAmountText(String(g))
+      setUnit('g')
+    }
+  }
 
   // Manual Quick-add / Custom food form state
   const initQty = entry?.qty > 0 ? entry.qty : 1
@@ -115,7 +148,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
     const ctrl = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const hits = await searchExternalFoods(q, 'tr', ctrl.signal)
+        const hits = await searchExternalFoods(q, 'auto', ctrl.signal)
         setExternalHits(hits)
       } catch {
         // aborted or network failure
@@ -272,10 +305,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
       useUI.getState().toast(t('Scanning barcode...'))
       const match = await lookupBarcode(value, savedFoods)
       if (match) {
-        setPicked(match)
-        setPickQty(1)
-        setPickGrams(match.gramsPerServing || 100)
-        setScaleMode(match.per100g ? 'grams' : 'servings')
+        setupPick(match)
         setMode('library')
       } else {
         // Pre-fill manual custom form with barcode so user can save it once
@@ -300,11 +330,17 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
   const logFoodFinal = (food, { qty: finalQty, grams: finalGrams, kcal: finalKcal, protein: finalProt, carbs: finalCarb, fat: finalFat }) => {
     useStore.getState().update(s => {
       let savedFoodId = food.id
+      const gps = food.gramsPerServing
+      const isGramMode = unit === 'g'
+      const savedServingLabel = isGramMode
+        ? (finalGrams ? `${fmtNum(finalGrams)} g` : '100 g')
+        : (food.serving || (gps ? `${gps} g` : ''))
+
       // Auto-cache online search items to local customFoods so next time it is instant offline
       if (food.source && food.source !== 'custom') {
         const saved = upsertCustomFood(s, {
           name: food.name,
-          serving: food.serving || (finalGrams ? `${fmtNum(finalGrams)} g` : '100 g'),
+          serving: savedServingLabel,
           barcode: food.barcode || null,
           kcal: food.kcal ?? finalKcal,
           protein: food.protein ?? finalProt,
@@ -317,8 +353,8 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
 
       addMealEntry(s, dateISO, meal, {
         name: food.name,
-        serving: finalGrams ? `${fmtNum(finalGrams)} g` : (food.serving || ''),
-        qty: finalQty || 1,
+        serving: savedServingLabel,
+        qty: isGramMode ? 1 : (finalQty || 1),
         kcal: finalKcal,
         protein: finalProt,
         carbs: finalCarb,
@@ -343,24 +379,37 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
   }
 
   // Calculate scaled values for currently picked food
+  const canGramScale = Boolean(picked?.per100g || (picked?.gramsPerServing > 0 && picked?.kcal != null))
+  const parsedAmount = parseFloat(String(amountText).replace(',', '.'))
+  const isValidAmount = !isNaN(parsedAmount) && parsedAmount > 0
+
   let scaledPicked = null
   if (picked) {
-    if (scaleMode === 'grams' && picked.per100g) {
-      const g = Math.max(1, Number(pickGrams) || 100)
+    const amount = isValidAmount ? parsedAmount : 0
+    if (unit === 'g') {
+      const g = Math.min(5000, Math.max(1, amount || (picked.gramsPerServing || 100)))
       const ratio = g / 100
+      const per100g = picked.per100g || {
+        kcal: Math.round(((picked.kcal || 0) / (picked.gramsPerServing || 100)) * 100),
+        protein: cleanMacro(((picked.protein || 0) / (picked.gramsPerServing || 100)) * 100),
+        carbs: cleanMacro(((picked.carbs || 0) / (picked.gramsPerServing || 100)) * 100),
+        fat: cleanMacro(((picked.fat || 0) / (picked.gramsPerServing || 100)) * 100),
+      }
       scaledPicked = {
-        qty: ratio,
-        grams: g,
-        kcal: cleanKcal(picked.per100g.kcal * ratio),
-        protein: cleanMacro(picked.per100g.protein * ratio),
-        carbs: cleanMacro(picked.per100g.carbs * ratio),
-        fat: cleanMacro(picked.per100g.fat * ratio),
+        qty: 1,
+        grams: Math.round(g),
+        kcal: cleanKcal(per100g.kcal * ratio),
+        protein: cleanMacro(per100g.protein * ratio),
+        carbs: cleanMacro(per100g.carbs * ratio),
+        fat: cleanMacro(per100g.fat * ratio),
       }
     } else {
-      const scaled = scaleFoodMacros(picked, pickQty)
+      const s = Math.min(1000, Math.max(0.01, amount || 1))
+      const scaled = scaleFoodMacros(picked, s)
+      const gps = picked.gramsPerServing || null
       scaledPicked = {
         qty: scaled.qty,
-        grams: picked.gramsPerServing ? Math.round(picked.gramsPerServing * scaled.qty) : null,
+        grams: gps ? Math.round(gps * scaled.qty) : null,
         kcal: scaled.kcal,
         protein: scaled.protein,
         carbs: scaled.carbs,
@@ -440,12 +489,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
         <button
           type="button"
           className="nutr-food-main"
-          onClick={() => {
-            setPicked(food)
-            setPickQty(1)
-            setPickGrams(food.gramsPerServing || 100)
-            setScaleMode(food.per100g ? 'grams' : 'servings')
-          }}
+          onClick={() => setupPick(food)}
         >
           <span className="nutr-item-t">
             {food.fav && <Icon name="starFill" className="nutr-inline-star" />}
@@ -531,69 +575,72 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
                 </button>
               </div>
 
-              {picked.per100g && (
-                <Segmented
-                  value={scaleMode}
-                  onChange={setScaleMode}
-                  options={[
-                    { value: 'servings', label: t('Servings') },
-                    { value: 'grams', label: t('Grams (g)') },
-                  ]}
+              <div className="nutr-qty-row">
+                <input
+                  type="text"
+                  inputMode="decimal"
+                  pattern="[0-9]*[.,]?[0-9]*"
+                  aria-label={t('Amount')}
+                  className="inp nutr-qty-input"
+                  value={amountText}
+                  onChange={e => setAmountText(e.target.value)}
+                  placeholder="0"
                 />
-              )}
+                {canGramScale ? (
+                  <div className="nutr-unit-pills" role="radiogroup" aria-label={t('Unit')}>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={unit === 'g'}
+                      className={'nutr-unit-pill' + (unit === 'g' ? ' on' : '')}
+                      onClick={() => handleUnitChange('g')}
+                    >
+                      {t('g')}
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={unit === 'serving'}
+                      className={'nutr-unit-pill' + (unit === 'serving' ? ' on' : '')}
+                      onClick={() => handleUnitChange('serving')}
+                    >
+                      {t('serving / piece')}
+                    </button>
+                  </div>
+                ) : (
+                  <div className="nutr-unit-static">
+                    {t('serving / piece')}
+                  </div>
+                )}
+              </div>
 
-              {scaleMode === 'grams' && picked.per100g ? (
-                <div className="nutr-mult-row">
-                  <div className="nutr-mult-chips">
-                    {GRAM_PRESETS.map(g => (
-                      <button
-                        key={g}
-                        type="button"
-                        className={'nutr-chip' + (pickGrams === g ? ' on' : '')}
-                        aria-pressed={pickGrams === g}
-                        onClick={() => setPickGrams(g)}
-                      >
-                        {g} g
-                      </button>
-                    ))}
-                  </div>
-                  <Stepper
-                    value={pickGrams}
-                    step={25}
-                    min={10}
-                    max={2000}
-                    decimal={false}
-                    unit="g"
-                    onChange={v => setPickGrams(v || 100)}
-                    ariaLabel={t('Grams')}
-                  />
-                </div>
-              ) : (
-                <div className="nutr-mult-row">
-                  <div className="nutr-mult-chips">
-                    {MULTIPLIER_PRESETS.map(p => (
-                      <button
-                        key={p}
-                        type="button"
-                        className={'nutr-chip' + (pickQty === p ? ' on' : '')}
-                        aria-pressed={pickQty === p}
-                        onClick={() => setPickQty(p)}
-                      >
-                        {fmtNum(p)}×
-                      </button>
-                    ))}
-                  </div>
-                  <Stepper
-                    value={pickQty}
-                    step={0.25}
-                    min={0.25}
-                    max={50}
-                    decimal
-                    onChange={setPickQty}
-                    ariaLabel={t('Servings')}
-                  />
-                </div>
-              )}
+              <div className="nutr-mult-chips">
+                {unit === 'g' ? (
+                  GRAM_PRESETS.map(g => (
+                    <button
+                      key={g}
+                      type="button"
+                      className={'nutr-chip' + (parsedAmount === g ? ' on' : '')}
+                      aria-pressed={parsedAmount === g}
+                      onClick={() => setAmountText(String(g))}
+                    >
+                      {g} g
+                    </button>
+                  ))
+                ) : (
+                  MULTIPLIER_PRESETS.map(p => (
+                    <button
+                      key={p}
+                      type="button"
+                      className={'nutr-chip' + (parsedAmount === p ? ' on' : '')}
+                      aria-pressed={parsedAmount === p}
+                      onClick={() => setAmountText(String(p))}
+                    >
+                      {fmtNum(p)}×
+                    </button>
+                  ))
+                )}
+              </div>
 
               <div className="nutr-pick-preview">
                 <b>{t('{0} kcal', fmtNum(scaledPicked.kcal))}</b>
@@ -604,7 +651,8 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
                 <Button
                   variant="primary"
                   type="button"
-                  onClick={() => logFoodFinal(picked, scaledPicked)}
+                  disabled={!isValidAmount}
+                  onClick={() => isValidAmount && logFoodFinal(picked, scaledPicked)}
                   style={{ flex: 1 }}
                 >
                   {t('Add to {0}', mealLabelOf(meal))}

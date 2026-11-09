@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   cacheFoodItem,
+  detectQueryLang,
   foodApiService,
   getCachedFood,
   lookupBarcode,
@@ -20,6 +21,27 @@ describe('food-lookup: external & local lookup client', () => {
   afterEach(() => {
     localStorage.clear()
     vi.restoreAllMocks()
+  })
+
+  describe("detectQueryLang", () => {
+    it("detects Turkish for Turkish diacritics", () => {
+      expect(detectQueryLang("tavuk göğsü")).toBe("tr")
+      expect(detectQueryLang("çorba")).toBe("tr")
+      expect(detectQueryLang("İncir")).toBe("tr")
+      expect(detectQueryLang("yoğurt")).toBe("tr")
+    })
+
+    it("detects Turkish for known Turkish food tokens in ASCII", () => {
+      expect(detectQueryLang("tavuk")).toBe("tr")
+      expect(detectQueryLang("Ekmek")).toBe("tr")
+      expect(detectQueryLang("pilav")).toBe("tr")
+    })
+
+    it("defaults to English when no Turkish characters or tokens match", () => {
+      expect(detectQueryLang("chicken breast")).toBe("en")
+      expect(detectQueryLang("oats")).toBe("en")
+      expect(detectQueryLang("salmon fillet")).toBe("en")
+    })
   })
 
   describe('normalizeOffProduct', () => {
@@ -81,6 +103,18 @@ describe('food-lookup: external & local lookup client', () => {
       }
       const norm = normalizeOffProduct(raw)
       expect(norm.name).toBe('Rolled Oats')
+    })
+
+    it("prioritizes language field matching the requested language", () => {
+      const p = {
+        code: "998877",
+        product_name: "Generic Oats",
+        product_name_en: "Rolled Oats",
+        product_name_tr: "Yulaf Ezmesi",
+        nutriments: { "energy-kcal_100g": 370 },
+      }
+      expect(normalizeOffProduct(p, "en").name).toBe("Rolled Oats")
+      expect(normalizeOffProduct(p, "tr").name).toBe("Yulaf Ezmesi")
     })
 
     it('falls back to energy_100g in kJ if energy-kcal_100g is missing', () => {
@@ -324,6 +358,17 @@ describe('food-lookup: external & local lookup client', () => {
       expect(results.some(r => r.source === 'usda')).toBe(true)
     })
 
+    it("skips diyetkolik scraper when query language is English", async () => {
+      const fetchUrls = []
+      vi.spyOn(globalThis, "fetch").mockImplementation(async url => {
+        fetchUrls.push(String(url))
+        return { ok: true, json: async () => ({ results: [], products: [] }) }
+      })
+      await searchExternalFoods("chicken")
+      expect(fetchUrls.some(u => u.includes("diyetkolik"))).toBe(false)
+      expect(fetchUrls.some(u => u.includes("api.nal.usda.gov") || u.includes("/api/nutrition/usda"))).toBe(true)
+    })
+
     it('handles network failure in external sources gracefully and falls back to built-in items', async () => {
       vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Offline'))
       const results = await searchExternalFoods('tavuk')
@@ -366,5 +411,23 @@ describe('food-lookup: external & local lookup client', () => {
       expect(hits).toHaveLength(1)
       expect(hits[0].name).toBe('Protein Bar')
     })
+
+    it("includes lc parameter based on language in searchOpenFoodFacts", async () => {
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue({
+        ok: true,
+        json: async () => ({ products: [] }),
+      })
+      await foodApiService.searchOpenFoodFacts("chicken", undefined, "en")
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("lc=en"),
+        expect.anything()
+      )
+      await foodApiService.searchOpenFoodFacts("tavuk", undefined, "tr")
+      expect(fetchSpy).toHaveBeenCalledWith(
+        expect.stringContaining("lc=tr"),
+        expect.anything()
+      )
+    })
+
   })
 })
