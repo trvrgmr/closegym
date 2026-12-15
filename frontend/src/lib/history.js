@@ -949,8 +949,7 @@ export function moveRoutineEntry(items, index, direction) {
 }
 export function unitOf(units, idx) { return units.find(u => u.includes(idx)) || [idx] }
 
-// The week streak, with its freezes and badges, lives in lib/streak.js.
-export { streakWeeks } from './streak.js'
+export const streakWeeks = () => 0
 
 /**
  * Cascade an explicit work-set load edit through the later inherited work sets.

@@ -3,8 +3,10 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import https from 'node:https';
+import { spawnSync } from 'node:child_process';
 import { pipeline } from 'node:stream/promises';
 import {
   generateRegistrationOptions, verifyRegistrationResponse,
@@ -14,6 +16,11 @@ import webpush from 'web-push';
 import * as coachConfig from './coach/config.js';
 import * as coachJobs from './coach/jobs.js';
 import { coachRoutes } from './coach/routes.js';
+import { adapterFor } from './coach/adapters/index.js';
+import { extractJSON } from './coach/core/parse.js';
+import { fetchFor } from './coach/node-fetch.js';
+import { privilegeRefusal, unprivilegedIds } from './coach/adapters/spawn.js';
+import { HTTP_PROVIDERS, validateBaseUrl } from './coach/core/providers.js';
 import { startCadence } from './coach/cadence.js';
 import { startWarmup } from './coach/warmup.js';
 import { dayReminderPush, nudgePush, restTimerPush, testPush } from './push-messages.js';
@@ -2075,8 +2082,90 @@ function dataWritable() {
   return ok;
 }
 
+// Resolves either transient BYOK HTTP provider credentials from request body, or the server's configured Coach.
+function resolveNutritionAi(body, req) {
+  const provider = typeof body?.provider === 'string' ? body.provider.trim() : '';
+  const apiKey = typeof body?.apiKey === 'string' ? body.apiKey.trim() : '';
+  const baseUrlRaw = typeof body?.baseUrl === 'string' ? body.baseUrl.trim() : '';
+  const reqModel = typeof body?.model === 'string' ? body.model.trim() : '';
+
+  if (provider && Object.prototype.hasOwnProperty.call(HTTP_PROVIDERS, provider)) {
+    const meta = HTTP_PROVIDERS[provider];
+    const adapter = adapterFor(provider);
+    if (!adapter) return { error: 'unsupported provider' };
+    let base = null;
+    if (meta.baseUrl) {
+      const v = validateBaseUrl(baseUrlRaw);
+      if (!v.ok) return { error: v.error };
+      if (!meta.defaultBase && !v.value) return { error: 'baseUrl is required for compatible provider' };
+      base = v.value;
+    }
+    if (!meta.keyOptional && !apiKey) {
+      return { error: 'API key is required' };
+    }
+    const model = reqModel || meta.defaultModel || null;
+    return {
+      ok: true,
+      byok: true,
+      provider,
+      model,
+      adapter,
+      cfg: { provider, providerOptions: base ? { [provider]: { baseUrl: base } } : {} },
+      env: apiKey ? { [meta.apiKeyEnv]: apiKey } : {},
+      cred: null,
+    };
+  }
+
+  const user = readSession(req);
+  if (!user || !coachConfig.isEnabled() || !coachConfig.isConnected()) {
+    return { ok: false };
+  }
+  const cfg = coachConfig.load();
+  const adapter = adapterFor(cfg.provider);
+  if (!adapter || privilegeRefusal(adapter)) return { ok: false };
+  const cred = coachConfig.credentialFor(user.id);
+  if (!cred.ok) return { ok: false };
+  return {
+    ok: true,
+    byok: false,
+    provider: cfg.provider,
+    model: coachConfig.modelFor(cfg) || null,
+    adapter,
+    cfg,
+    env: null,
+    cred,
+  };
+}
+
+// Bounded 24-hour LRU/TTL cache for external nutrition lookups (Diyetkolik, USDA, OFF)
+const NUTR_CACHE_TTL_MS = 24 * 60 * 60 * 1000;
+const NUTR_CACHE_MAX = 500;
+const nutrCache = new Map();
+
+function nutrCacheGet(key) {
+  const hit = nutrCache.get(key);
+  if (!hit) return null;
+  if (Date.now() - hit.at > NUTR_CACHE_TTL_MS) {
+    nutrCache.delete(key);
+    return null;
+  }
+  // Refresh LRU order
+  nutrCache.delete(key);
+  nutrCache.set(key, hit);
+  return hit.value;
+}
+
+function nutrCacheSet(key, value) {
+  if (nutrCache.has(key)) nutrCache.delete(key);
+  while (nutrCache.size >= NUTR_CACHE_MAX) {
+    const oldestKey = nutrCache.keys().next().value;
+    nutrCache.delete(oldestKey);
+  }
+  nutrCache.set(key, { value, at: Date.now() });
+}
+
 const routes = {
-  // Nutrition external library search proxy (Diyetkolik & food lookup)
+  // Nutrition external library search proxy (Diyetkolik, Open Food Facts, USDA & AI parser)
   'GET /api/nutrition/diyetkolik': async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     const q = text(url.searchParams.get('q')).trim();
@@ -2088,6 +2177,10 @@ const routes = {
           .replace(/ş/g, 's').replace(/ö/g, 'o').replace(/ç/g, 'c')
           .replace(/[^a-z0-9]+/g, '-')
       );
+      const cacheKey = 'dk:' + slugTerm;
+      const cached = nutrCacheGet(cacheKey);
+      if (cached) return json(res, 200, { results: cached, cached: true });
+
       const searchUrl = 'https://www.diyetkolik.com/kac-kalori/arama/' + slugTerm;
       const upstream = await fetch(searchUrl, {
         headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)' },
@@ -2145,9 +2238,283 @@ const routes = {
           return null;
         }
       }));
-      json(res, 200, { results: items.filter(Boolean) });
+      const clean = items.filter(Boolean);
+      if (clean.length > 0) nutrCacheSet(cacheKey, clean);
+      json(res, 200, { results: clean });
     } catch {
       json(res, 200, { results: [] });
+    }
+  },
+  // Open Food Facts proxy with Turkey market priority for Turkish queries + server-side caching
+  'GET /api/nutrition/off': async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    const q = text(url.searchParams.get('q')).trim();
+    const lc = text(url.searchParams.get('lc')).trim() || 'tr';
+    if (!q) return json(res, 200, { results: [] });
+
+    const cacheKey = `off:${lc}:${q.toLowerCase()}`;
+    const cached = nutrCacheGet(cacheKey);
+    if (cached) return json(res, 200, { results: cached, cached: true });
+
+    const fields = 'code,product_name,product_name_tr,product_name_en,generic_name,generic_name_tr,generic_name_en,brands,nutriments,serving_size,serving_quantity,image_front_small_url';
+    const normalizeOff = p => {
+      if (!p) return null;
+      const brand = p.brands ? String(p.brands).split(',')[0].trim() : '';
+      let name = lc === 'tr'
+        ? (p.product_name_tr || p.product_name || p.product_name_en || p.generic_name_tr || p.generic_name || '')
+        : (p.product_name_en || p.product_name || p.product_name_tr || p.generic_name_en || p.generic_name || '');
+      name = String(name).trim() || brand;
+      if (!name) return null;
+      const nuts = p.nutriments || {};
+      const kcal100 = Math.round(Math.max(0, Number(nuts['energy-kcal_100g'] ?? nuts['energy-kcal'] ?? (nuts.energy_100g ? nuts.energy_100g / 4.184 : 0)) || 0));
+      const prot100 = Math.round(Math.max(0, Number(nuts.proteins_100g ?? 0) || 0) * 10) / 10;
+      const carb100 = Math.round(Math.max(0, Number(nuts.carbohydrates_100g ?? 0) || 0) * 10) / 10;
+      const fat100 = Math.round(Math.max(0, Number(nuts.fat_100g ?? 0) || 0) * 10) / 10;
+      const servingGrams = Number(p.serving_quantity) || (p.serving_size ? parseFloat(String(p.serving_size).replace(',', '.')) : 0) || null;
+      const servingLabel = p.serving_size ? String(p.serving_size).trim() : (servingGrams ? `${servingGrams} g` : '100 g');
+      const mult = servingGrams && servingGrams > 0 ? servingGrams / 100 : 1;
+      return {
+        id: 'off:' + (p.code || name),
+        source: 'openfoodfacts',
+        barcode: p.code || null,
+        name,
+        brand: brand || null,
+        serving: servingLabel,
+        gramsPerServing: servingGrams || 100,
+        per100g: { kcal: kcal100, protein: prot100, carbs: carb100, fat: fat100 },
+        kcal: Math.round(kcal100 * mult),
+        protein: Math.round(prot100 * mult * 10) / 10,
+        carbs: Math.round(carb100 * mult * 10) / 10,
+        fat: Math.round(fat100 * mult * 10) / 10,
+        image: p.image_front_small_url || null,
+      };
+    };
+
+    const queryOff = async (extra = '') => {
+      const offUrl = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&page_size=18&fields=${fields}&lc=${encodeURIComponent(lc)}${extra}`;
+      const r = await fetch(offUrl, {
+        headers: { 'User-Agent': 'OpenGymTracker-Android/1.0 (contact: info@opengym.local)' },
+        signal: AbortSignal.timeout(5500),
+      });
+      if (!r.ok) return [];
+      const data = await r.json();
+      return Array.isArray(data.products) ? data.products.map(normalizeOff).filter(Boolean) : [];
+    };
+
+    try {
+      let results = lc === 'tr' ? await queryOff('&countries_tags_en=turkey') : [];
+      if (results.length === 0) results = await queryOff('');
+      if (results.length > 0) nutrCacheSet(cacheKey, results);
+      json(res, 200, { results });
+    } catch {
+      json(res, 200, { results: [] });
+    }
+  },
+  // List models available for a BYOK AI provider key (for Nutrition AI settings)
+  'POST /api/nutrition/ai-models': async (req, res) => {
+    const body = await readBody(req);
+    const resolved = resolveNutritionAi(body, req);
+    if (!resolved.ok) {
+      return json(res, 400, { ok: false, error: resolved.error || 'AI provider not configured', models: [] });
+    }
+    if (typeof resolved.adapter.models !== 'function') {
+      return json(res, 200, { ok: true, models: resolved.model ? [resolved.model] : [] });
+    }
+    try {
+      const r = await resolved.adapter.models(resolved.cfg, resolved.env || {}, {
+        fetch: fetchFor(15000),
+        timeoutMs: 15000,
+      });
+      if (!r.ok) return json(res, 502, { ok: false, error: r.error || 'Failed to list models', models: [] });
+      json(res, 200, { ok: true, models: r.models });
+    } catch (e) {
+      json(res, 502, { ok: false, error: e?.message || 'Failed to list models', models: [] });
+    }
+  },
+  // Interpret nutrition & training telemetry via BYOK API Key (Gemini / OpenAI / Anthropic / OpenAI-compatible) or server Coach
+  'POST /api/nutrition/ai-analyze': async (req, res) => {
+    const body = await readBody(req);
+    const question = typeof body?.question === 'string' ? body.question.trim().slice(0, 600) : '';
+    const context = body?.context && typeof body.context === 'object' && !Array.isArray(body.context) ? body.context : null;
+    if (!question || !context) {
+      return json(res, 400, { ok: false, error: 'question and context are required' });
+    }
+    const lang = body?.lang === 'en' ? 'en' : 'tr';
+    const resolved = resolveNutritionAi(body, req);
+    if (!resolved.ok) {
+      return json(res, 400, { ok: false, error: resolved.error || 'Configure an API key or server AI Coach first.' });
+    }
+    if (!resolved.model && resolved.provider === 'compatible') {
+      return json(res, 400, { ok: false, error: 'model is required for compatible endpoint' });
+    }
+
+    const jobDir = resolved.adapter.spawns === false ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'nutr-ai-'));
+    const ctl = new AbortController();
+    try {
+      const ids = jobDir && unprivilegedIds();
+      if (ids) {
+        fs.chmodSync(jobDir, 0o770);
+        fs.chownSync(jobDir, process.getuid ? process.getuid() : 0, ids.gid);
+      }
+      const env = resolved.byok ? resolved.env : coachConfig.jobEnv(jobDir || os.tmpdir(), resolved.cred);
+      const langWord = lang === 'tr' ? 'Turkish' : 'English';
+      const system = 'You are an expert holistic health, sports nutrition, and exercise physiology specialist. ' +
+        'Analyze ALL provided health telemetry using ONLY the supplied JSON numbers: ' +
+        '1) Training (workouts, sets, volume, muscle recovery, HR), ' +
+        '2) Nutrition (calories, protein/carbs/fat, protein g/kg, hydration/water, food variety & micronutrient signals from logged food names), ' +
+        '3) Body composition (current bodyweight vs target weight & rate goal, body fat %, waist/circumference measurements), ' +
+        '4) Recovery & lifestyle (sleep hours, sleep quality, daily steps, active minutes, energy level, daily notes). ' +
+        'Output ONLY valid JSON matching: ' +
+        '{"summary":"<1-sentence concise holistic headline>","analysis":"<clear quantitative holistic interpretation tying together training, nutrition, body composition, sleep & activity>","sections":[{"title":"<domain title>","insight":"<1-2 concise sentences>"}],"tips":["<actionable tip 1>","<actionable tip 2>","<actionable tip 3>"]}. ' +
+        `Write all values in ${langWord}. Never invent missing metrics — treat unlogged fields/days as unlogged and briefly note important missing signals if helpful.`;
+      const contextJson = JSON.stringify(context).slice(0, 32000);
+      const userPrompt = `Question: ${question}\n\nHolistic Health Telemetry (JSON):\n${contextJson}`;
+      const split = resolved.adapter.spawns === false;
+      const r = await resolved.adapter.invoke({
+        cfg: resolved.cfg,
+        prompt: split ? userPrompt : system + '\n\n---\n\n' + userPrompt,
+        ...(split ? { system } : {}),
+        model: resolved.model,
+        timeoutMs: 30000,
+        jobDir,
+        env,
+        fetch: fetchFor(30000),
+        signal: ctl.signal,
+        maxTokens: 1600,
+      });
+      if (r.timedOut) return json(res, 504, { ok: false, error: 'AI request timed out' });
+      if (r.spawnError || r.code !== 0) {
+        return json(res, 502, { ok: false, error: (r.stderr || r.text || 'AI provider error').slice(0, 300) });
+      }
+      const parsed = extractJSON(r.text);
+      const val = parsed.value && typeof parsed.value === 'object' ? parsed.value : null;
+      const summary = typeof val?.summary === 'string' ? val.summary.trim() : '';
+      const analysis = typeof val?.analysis === 'string' && val.analysis.trim()
+        ? val.analysis.trim()
+        : String(r.text || '').trim();
+      const sections = Array.isArray(val?.sections)
+        ? val.sections
+            .filter(x => x && typeof x.title === 'string' && typeof x.insight === 'string' && x.title.trim() && x.insight.trim())
+            .slice(0, 6)
+            .map(x => ({ title: x.title.trim(), insight: x.insight.trim() }))
+        : [];
+      const tips = Array.isArray(val?.tips)
+        ? val.tips.map(x => String(x || '').trim()).filter(Boolean).slice(0, 5)
+        : [];
+      json(res, 200, {
+        ok: true,
+        summary,
+        analysis,
+        sections,
+        tips,
+        provider: resolved.provider,
+        model: resolved.model,
+      });
+    } catch (e) {
+      json(res, 502, { ok: false, error: e?.message || 'AI request failed' });
+    } finally {
+      if (jobDir) {
+        const ids = unprivilegedIds();
+        if (ids) {
+          try {
+            const mine = fs.readdirSync(jobDir).map(n => path.join(jobDir, n));
+            if (mine.length) spawnSync('/bin/rm', ['-rf', ...mine], { uid: ids.uid, gid: ids.gid, stdio: 'ignore' });
+          } catch { /* ignore */ }
+        }
+        try { fs.rmSync(jobDir, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
+    }
+  },
+  // AI natural-language meal parser (supports BYOK API Key or active Coach adapter; signals client fallback when unavailable)
+  'POST /api/nutrition/parse-text': async (req, res) => {
+    const body = await readBody(req);
+    const rawText = typeof body?.text === 'string' ? body.text.trim().slice(0, 1000) : '';
+    if (!rawText) return json(res, 400, { error: 'meal text is required', code: 'invalid' });
+    const lang = body?.lang === 'en' ? 'en' : 'tr';
+
+    const resolved = resolveNutritionAi(body, req);
+    if (!resolved.ok) {
+      return json(res, 200, { ok: false, fallback: true, items: [] });
+    }
+    const { adapter, cfg } = resolved;
+
+    const jobDir = adapter.spawns === false ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'nutr-parse-'));
+    const ctl = new AbortController();
+    try {
+      const ids = jobDir && unprivilegedIds();
+      if (ids) {
+        fs.chmodSync(jobDir, 0o770);
+        fs.chownSync(jobDir, process.getuid ? process.getuid() : 0, ids.gid);
+      }
+      const env = resolved.byok ? resolved.env : coachConfig.jobEnv(jobDir || os.tmpdir(), resolved.cred);
+      const system = 'You are a sports nutrition food-logging parser. Output ONLY valid JSON matching: ' +
+        '{"items":[{"name":"string","grams":number,"per100g":{"kcal":number,"protein":number,"carbs":number,"fat":number}}]}. ' +
+        'Convert ALL portions/pieces/slices/tablespoons/scoops/cups/bowls into realistic total grams. Keep food names concise in ' +
+        (lang === 'tr' ? 'Turkish.' : 'English.');
+      const userPrompt = `Parse this meal description into foods with total grams and per-100g nutrition:\n${rawText}`;
+      const split = adapter.spawns === false;
+      const r = await adapter.invoke({
+        cfg,
+        prompt: split ? userPrompt : system + '\n\n---\n\n' + userPrompt,
+        ...(split ? { system } : {}),
+        model: resolved.model,
+        timeoutMs: 12000,
+        jobDir,
+        env,
+        fetch: fetchFor(12000),
+        signal: ctl.signal,
+        maxTokens: 1024,
+      });
+      if (r.timedOut || r.spawnError || r.code !== 0) {
+        return json(res, 200, { ok: false, fallback: true, items: [] });
+      }
+      const parsed = extractJSON(r.text);
+      const rawItems = Array.isArray(parsed.value?.items) ? parsed.value.items : [];
+      const cleanNum = (v, max = 5000) => {
+        const n = Number(v);
+        return Number.isFinite(n) && n >= 0 ? Math.min(n, max) : 0;
+      };
+      const items = rawItems
+        .map(it => {
+          const name = typeof it?.name === 'string' ? it.name.trim().slice(0, 120) : '';
+          const grams = Math.round(Math.max(1, Math.min(5000, Number(it?.grams) || 100)));
+          const p = it?.per100g || {};
+          const p100 = {
+            kcal: Math.round(cleanNum(p.kcal, 1000)),
+            protein: Math.round(cleanNum(p.protein, 100) * 10) / 10,
+            carbs: Math.round(cleanNum(p.carbs, 100) * 10) / 10,
+            fat: Math.round(cleanNum(p.fat, 100) * 10) / 10,
+          };
+          if (!name) return null;
+          const ratio = grams / 100;
+          return {
+            name,
+            grams,
+            serving: `${grams} g`,
+            per100g: p100,
+            kcal: Math.round(p100.kcal * ratio),
+            protein: Math.round(p100.protein * ratio * 10) / 10,
+            carbs: Math.round(p100.carbs * ratio * 10) / 10,
+            fat: Math.round(p100.fat * ratio * 10) / 10,
+          };
+        })
+        .filter(Boolean);
+
+      if (!items.length) return json(res, 200, { ok: false, fallback: true, items: [] });
+      json(res, 200, { ok: true, source: 'ai', items });
+    } catch {
+      json(res, 200, { ok: false, fallback: true, items: [] });
+    } finally {
+      if (jobDir) {
+        const ids = unprivilegedIds();
+        if (ids) {
+          try {
+            const mine = fs.readdirSync(jobDir).map(n => path.join(jobDir, n));
+            if (mine.length) spawnSync('/bin/rm', ['-rf', ...mine], { uid: ids.uid, gid: ids.gid, stdio: 'ignore' });
+          } catch { /* ignore */ }
+        }
+        try { fs.rmSync(jobDir, { recursive: true, force: true }); } catch { /* ignore */ }
+      }
     }
   },
   // 503 rather than a flag in a 200: the container healthcheck is `wget --spider`, which reads
@@ -2230,7 +2597,12 @@ const routes = {
       .replace(/yer\s*fıstığı|yer\s*fistigi/g, "peanuts");
 
     try {
-      const usdaUrl = "https://api.nal.usda.gov/fdc/v1/foods/search?query=" + encodeURIComponent(queryEn) + "&dataType=Foundation,SR%20Legacy&pageSize=6&api_key=DEMO_KEY";
+      const cacheKey = 'usda:' + queryEn;
+      const cached = nutrCacheGet(cacheKey);
+      if (cached) return json(res, 200, { results: cached, cached: true });
+
+      const usdaKey = process.env.USDA_API_KEY || "DEMO_KEY";
+      const usdaUrl = "https://api.nal.usda.gov/fdc/v1/foods/search?query=" + encodeURIComponent(queryEn) + "&dataType=Foundation,SR%20Legacy&pageSize=6&api_key=" + encodeURIComponent(usdaKey);
       const fdcRes = await fetch(usdaUrl, {
         headers: { "User-Agent": "openGym-Nutrition-Module/1.0" },
         signal: AbortSignal.timeout(4000)
@@ -2272,6 +2644,7 @@ const routes = {
         });
       }
 
+      if (results.length > 0) nutrCacheSet(cacheKey, results);
       json(res, 200, { results });
     } catch {
       json(res, 200, { results: [] });

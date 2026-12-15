@@ -4,7 +4,7 @@
  */
 
 import { cleanKcal, cleanMacro } from "./nutrition.js";
-import { searchBuiltinFoods } from "./foods-catalogue.js";
+import { foldTurkish, searchBuiltinFoods } from "./foods-catalogue.js";
 
 const CACHE_KEY = "gym_food_cache_v1";
 const CACHE_MAX = 100;
@@ -88,6 +88,24 @@ export function cacheFoodItem(item) {
 export function getCachedFood(key) {
   const cache = loadCache();
   return cache[key] || null;
+}
+
+/** Searches previously fetched external foods stored in localStorage cache using Turkish-folded tokens. */
+export function searchCachedFoods(query, limit = 8) {
+  const qNorm = foldTurkish(String(query || "").trim());
+  if (!qNorm) return [];
+  const tokens = qNorm.split(/\s+/).filter(Boolean);
+  const cache = loadCache();
+  const hits = [];
+  for (const item of Object.values(cache)) {
+    if (!item || !item.name) continue;
+    const hay = foldTurkish(`${item.name} ${item.brand || ""}`);
+    if (tokens.every(t => hay.includes(t))) {
+      hits.push(item);
+    }
+  }
+  hits.sort((a, b) => (b._at || 0) - (a._at || 0));
+  return hits.slice(0, limit);
 }
 
 /**
@@ -415,44 +433,118 @@ export async function lookupBarcode(barcode, customFoods = [], signal, lang = "t
 }
 
 /**
- * Searches external food libraries with priority cascade:
- * For 'tr': Yerel Veritabanı -> Diyetkolik -> Open Food Facts -> Wger -> USDA
- * For 'en': Yerel Veritabanı -> USDA -> Open Food Facts -> Wger (Diyetkolik skipped)
+ * Searches external food libraries progressively with priority cascade:
+ * For 'tr': Yerel Veritabanı + Cache -> Diyetkolik -> Open Food Facts -> Wger -> USDA
+ * For 'en': Yerel Veritabanı + Cache -> USDA -> Open Food Facts -> Wger (Diyetkolik skipped)
+ * Supports optional `opts = { onProgress, freqMap }` to stream instant local hits before network resolves.
  */
-export async function searchExternalFoods(query, lang = "auto", signal) {
+export async function searchExternalFoods(query, lang = "auto", signal, opts = {}) {
   const q = String(query || "").trim();
   if (!q) return [];
 
   const resolvedLang = (!lang || lang === "auto") ? detectQueryLang(q) : lang;
+  const onProgress = typeof opts?.onProgress === "function" ? opts.onProgress : null;
+  const freqMap = opts?.freqMap || null;
 
-  const results = [];
-  const seenNames = new Set();
+  const localHits = searchBuiltinFoods(q, resolvedLang, 10, { freqMap }).map(h => ({
+    ...h,
+    source: "builtin",
+    kcal: Math.round(h.per100g.kcal * (h.gramsPerServing / 100)),
+    protein: cleanMacro(h.per100g.protein * (h.gramsPerServing / 100)),
+    carbs: cleanMacro(h.per100g.carbs * (h.gramsPerServing / 100)),
+    fat: cleanMacro(h.per100g.fat * (h.gramsPerServing / 100)),
+  }));
+  const cachedHits = searchCachedFoods(q, 6);
 
-  const pushUnique = item => {
-    if (!item || !item.name) return;
-    const key = (item.name + "|" + (item.serving || "")).toLowerCase();
-    if (seenNames.has(key)) return;
-    seenNames.add(key);
-    results.push(item);
+  let dkHits = [];
+  let offHits = [];
+  let wgerHits = [];
+  let usdaHits = [];
+
+  const buildMerged = () => {
+    const out = [];
+    const seen = new Map();
+
+    const pushUnique = item => {
+      if (!item || !item.name) return;
+      const nameNorm = foldTurkish(item.name).replace(/[^a-z0-9]+/g, " ").trim();
+      const brandNorm = foldTurkish(item.brand || "").trim();
+      const exactKey = `${nameNorm}|${brandNorm}|${String(item.serving || "").toLowerCase()}`;
+      if (seen.has(exactKey)) return;
+
+      // Cross-source similarity dedupe: skip duplicate entries with identical normalized name and near-identical 100g kcal
+      const kcal100 = Number(item.per100g?.kcal ?? item.kcal) || 0;
+      const existingKcal = seen.get(`n:${nameNorm}`);
+      if (existingKcal !== undefined && Math.abs(existingKcal - kcal100) <= 15 && !brandNorm) {
+        return;
+      }
+
+      seen.set(exactKey, true);
+      if (existingKcal === undefined) seen.set(`n:${nameNorm}`, kcal100);
+      out.push(item);
+    };
+
+    for (const h of localHits) pushUnique(h);
+    for (const c of cachedHits) pushUnique(c);
+
+    const ordered = resolvedLang === "en"
+      ? [usdaHits, offHits, wgerHits]
+      : [dkHits, offHits, wgerHits, usdaHits];
+
+    for (const list of ordered) {
+      for (const item of list) {
+        pushUnique(item);
+      }
+    }
+    return out;
   };
 
-  // 1. Instant built-in catalogue matches (0 latency offline)
-  const localHits = searchBuiltinFoods(q, resolvedLang, 8);
-  for (const h of localHits) {
-    pushUnique({
-      ...h,
-      source: "builtin",
-      kcal: Math.round(h.per100g.kcal * (h.gramsPerServing / 100)),
-      protein: cleanMacro(h.per100g.protein * (h.gramsPerServing / 100)),
-      carbs: cleanMacro(h.per100g.carbs * (h.gramsPerServing / 100)),
-      fat: cleanMacro(h.per100g.fat * (h.gramsPerServing / 100)),
-    });
+  // 1. Emit instant offline built-in + cache hits at 0 ms
+  const initialMerged = buildMerged();
+  if (onProgress && initialMerged.length > 0) {
+    onProgress(initialMerged);
   }
 
-  // 2. Query external sources
-  const wgerPromise = searchWger(q, signal);
-  const offPromise = searchOpenFoodFacts(q, signal, resolvedLang);
-  const usdaPromise = searchUsda(q, signal);
+  // 2. Query external sources progressively
+  const notify = () => {
+    if (signal?.aborted) return;
+    if (onProgress) onProgress(buildMerged());
+  };
+
+  const wgerPromise = searchWger(q, signal).then(list => {
+    wgerHits = list;
+    for (const item of list) cacheFoodItem(item);
+    if (list.length > 0) notify();
+    return list;
+  }).catch(() => []);
+
+  const offPromise = (async () => {
+    try {
+      const proxyRes = await fetch(`/api/nutrition/off?q=${encodeURIComponent(q)}&lc=${encodeURIComponent(resolvedLang)}`, {
+        signal: signal || AbortSignal.timeout(5000),
+      });
+      if (proxyRes.ok) {
+        const data = await proxyRes.json();
+        if (Array.isArray(data.results) && data.results.length > 0) return data.results;
+      }
+    } catch {
+      // fall back to direct OFF fetch
+    }
+    return searchOpenFoodFacts(q, signal, resolvedLang);
+  })().then(list => {
+    offHits = list;
+    for (const item of list) cacheFoodItem(item);
+    if (list.length > 0) notify();
+    return list;
+  }).catch(() => []);
+
+  const usdaPromise = searchUsda(q, signal).then(list => {
+    usdaHits = list;
+    for (const item of list) cacheFoodItem(item);
+    if (list.length > 0) notify();
+    return list;
+  }).catch(() => []);
+
   const diyetkolikPromise = (resolvedLang === "tr") ? (async () => {
     try {
       const res = await fetch(`/api/nutrition/diyetkolik?q=${encodeURIComponent(q)}`, {
@@ -464,50 +556,16 @@ export async function searchExternalFoods(query, lang = "auto", signal) {
     } catch {
       return [];
     }
-  })() : Promise.resolve([]);
+  })().then(list => {
+    dkHits = list;
+    for (const item of list) cacheFoodItem(item);
+    if (list.length > 0) notify();
+    return list;
+  }).catch(() => []) : Promise.resolve([]);
 
-  const [wgerHits, offHits, usdaHits, dkHits] = await Promise.all([
-    wgerPromise,
-    offPromise,
-    usdaPromise,
-    diyetkolikPromise,
-  ]);
+  await Promise.allSettled([wgerPromise, offPromise, usdaPromise, diyetkolikPromise]);
 
-  if (resolvedLang === "en") {
-    // English cascade: USDA -> Open Food Facts -> Wger
-    for (const item of usdaHits) {
-      cacheFoodItem(item);
-      pushUnique(item);
-    }
-    for (const item of offHits) {
-      cacheFoodItem(item);
-      pushUnique(item);
-    }
-    for (const item of wgerHits) {
-      cacheFoodItem(item);
-      pushUnique(item);
-    }
-  } else {
-    // Turkish cascade: Diyetkolik -> Open Food Facts -> Wger -> USDA
-    for (const item of dkHits) {
-      cacheFoodItem(item);
-      pushUnique(item);
-    }
-    for (const item of offHits) {
-      cacheFoodItem(item);
-      pushUnique(item);
-    }
-    for (const item of wgerHits) {
-      cacheFoodItem(item);
-      pushUnique(item);
-    }
-    for (const item of usdaHits) {
-      cacheFoodItem(item);
-      pushUnique(item);
-    }
-  }
-
-  return results;
+  return buildMerged();
 }
 
 export const foodApiService = {
@@ -519,6 +577,7 @@ export const foodApiService = {
   searchUsda,
   normalizeUsdaProduct,
   searchExternalFoods,
+  searchCachedFoods,
   lookupBarcode,
   cacheFoodItem,
   getCachedFood,

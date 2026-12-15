@@ -80,8 +80,6 @@ import { bestWeightForEntry } from './history.js'
 import { convertStateUnit, convertBodyWeight } from './units.js'
 import { sanitizeAccent } from './accent.js'
 import { readDayNote as readNote } from './day-notes.js'
-import { mergeAdvent } from './advent.js'
-import { mergeChallenges } from './challenges.js'
 import { mergeDay, dailyModeOf, settleAll } from './weigh-ins.js'
 import { applyExerciseMerges } from './exercise-merge.js'
 
@@ -494,7 +492,7 @@ const workoutTime = w => Number(w?._ts) || Number(w?.end) || Number(w?.start) ||
 const bodyweightKey = e => `${e?.d}|${e?.t ?? ''}`
 const RESET_LISTS = {
   workouts: workoutKey, routines: x => x?.id, customEx: x => x?.id, bodyweight: bodyweightKey,
-  measurements: bodyweightKey, gymCards: x => x?.id, customFoods: x => x?.id, equipProfiles: x => x?.id, favEx: x => x,
+  measurements: bodyweightKey, gymCards: x => x?.id, customFoods: x => x?.id, mealTemplates: x => x?.id, equipProfiles: x => x?.id, favEx: x => x,
 }
 const RESET_MAPS = ['exNotes', 'barWeights', 'exAliases', 'programmes', ...STAMPED_MAPS]
 /** An entry's name in resetIds: a workout's id (or day and start), a weigh-in's day and time, … */
@@ -549,6 +547,7 @@ export function sinceReset(S, at, ids) {
     out.routines = list(S.routines).filter(r => r && after(r._ts))
     out.customEx = list(S.customEx).filter(c => c && after(c._ts))
     out.customFoods = list(S.customFoods).filter(c => c && after(c._ts))
+    out.mealTemplates = list(S.mealTemplates).filter(c => c && after(c._ts))
     out.bodyweight = list(S.bodyweight).filter(e => e && after(e.t))
     out.measurements = list(S.measurements).filter(e => e && after(e.t))
     // No time of their own: taken for what they were before the reset, which cleared them.
@@ -601,7 +600,7 @@ export function sinceReset(S, at, ids) {
 // removal (the entry's own `_ts`, a weigh-in's `t`) keeps it, as does an add-back stamped later.
 const DEL_LISTS = {
   workouts: workoutKey, routines: x => x?.id, customEx: x => x?.id, bodyweight: e => e?.d,
-  measurements: e => e?.d, gymCards: x => x?.id, customFoods: x => x?.id, equipProfiles: x => x?.id, favEx: x => x,
+  measurements: e => e?.d, gymCards: x => x?.id, customFoods: x => x?.id, mealTemplates: x => x?.id, equipProfiles: x => x?.id, favEx: x => x,
 }
 // When an entry was last edited, to hold against a removal. Entries with no time of their own
 // (favourites, and cards and profiles saved before they were stamped) count as older than any
@@ -609,7 +608,7 @@ const DEL_LISTS = {
 const DEL_TIME = {
   workouts: workoutTime, routines: x => Number(x?._ts) || 0, customEx: x => Number(x?._ts) || 0,
   bodyweight: e => Number(e?.t) || 0, measurements: e => Number(e?.t) || 0,
-  gymCards: x => Number(x?._ts) || 0, customFoods: x => Number(x?._ts) || 0, equipProfiles: x => Number(x?._ts) || 0,
+  gymCards: x => Number(x?._ts) || 0, customFoods: x => Number(x?._ts) || 0, mealTemplates: x => Number(x?._ts) || 0, equipProfiles: x => Number(x?._ts) || 0,
 }
 // Per field, the most stamps kept; past it the oldest go first.
 export const DELETED_MAX = 5000
@@ -715,7 +714,7 @@ function applyDeletions(S, deleted) {
 // merge of their own are not stamped here; a field nobody stamped follows the newer copy, as before.
 const OWN_MERGE = new Set([
   '_ts', '_rev', '_wid', '_wids', '_unstamped', '_prior', 'active', 'unit', 'unitSet', 'resetAt', 'resetIds', 'deleted', 'edited', 'undone', 'routineOrder',
-  'workouts', 'routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods', 'bodyweight', 'measurements', 'favEx',
+  'workouts', 'routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods', 'mealTemplates', 'bodyweight', 'measurements', 'favEx',
   'exWeights', 'balanceOverrides', 'loadKind', 'plates', 'dbLoad', 'dumbbells', 'stackWeights', 'exUnit', 'dayNotes', 'dayPhotos', 'exMerged', 'nutritionLogs',
 ])
 // Stamped per key instead of whole: one day of the plan, one exercise's note or bar, one programme
@@ -897,7 +896,7 @@ export function mergeStates(a0, b0, { prefer } = {}) {
     }
   }
   out.workouts.sort(byDayStart)
-  for (const f of ['routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods']) {
+  for (const f of ['routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods', 'mealTemplates']) {
     if (list(n[f]).length || list(o[f]).length) out[f] = (f === 'routines' ? unionByNeighbours : unionById)(n[f], o[f]).map(clone)
   }
   // The routines in the order chosen last (`edited.routineOrder`), the newer copy's without a
@@ -915,7 +914,7 @@ export function mergeStates(a0, b0, { prefer } = {}) {
   // are both kept. The same for a custom exercise (a photo added on one device survives a rename
   // on the other), an equipment profile and a gym card.
   if (!prefer) {
-    for (const f of ['routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods']) {
+    for (const f of ['routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods', 'mealTemplates']) {
       if (!out[f]) continue
       const other = new Map(list(o[f]).filter(x => x?.id != null).map(x => [x.id, x]))
       out[f] = out[f].map(x => {
@@ -980,13 +979,6 @@ export function mergeStates(a0, b0, { prefer } = {}) {
       if (isMap(other)) out.coach = mergeCoach(out.coach, other)
     }
   }
-  // The advent calendar (lib/advent.js): a door opened on either device stays open, and so does a
-  // ticked challenge, whichever copy changed the field last. A calendar of a later year wins.
-  const advent = mergeAdvent(n.advent, o.advent)
-  if (advent) out.advent = advent
-  // The monthly challenges (lib/challenges.js): a badge earned on either device stays earned.
-  const challenges = mergeChallenges(n.challenges, o.challenges)
-  if (challenges) out.challenges = challenges
   if (deleted) out.deleted = deleted; else delete out.deleted
   out._ts = Math.max(a._ts || 0, b._ts || 0)
   if (resetAt) out.resetAt = resetAt
@@ -1058,7 +1050,7 @@ export function stampRestore(next, others = [], now = Date.now()) {
   }
   ed[ORDER_KEY] = now
   next.edited = ed
-  for (const f of ['routines', 'customEx', 'customFoods']) for (const x of list(next[f])) if (x && typeof x === 'object') x._ts = now
+  for (const f of ['routines', 'customEx', 'customFoods', 'mealTemplates']) for (const x of list(next[f])) if (x && typeof x === 'object') x._ts = now
   return next
 }
 
@@ -1078,7 +1070,7 @@ export function stampReplace(next, others = [], now = Date.now()) {
   const known = {}
   for (const f of Object.keys(DEL_LISTS)) known[f] = others.flatMap(o => list(o?.[f])).filter(x => x != null)
   stampDeletions(known, next, now)
-  for (const f of ['workouts', 'routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods']) {
+  for (const f of ['workouts', 'routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods', 'mealTemplates']) {
     const versions = new Map()
     for (const o of others) for (const x of list(o?.[f])) if (x && typeof x === 'object' && x.id != null) versions.set(x.id, [...(versions.get(x.id) || []), x])
     for (const x of list(next[f])) {
@@ -1126,7 +1118,7 @@ export function highestStamp(S) {
   see(S.resetAt)
   if (isMap(S.edited)) for (const v of Object.values(S.edited)) see(v)
   if (isMap(S.deleted)) for (const f of Object.values(S.deleted)) if (isMap(f)) for (const v of Object.values(f)) see(v)
-  for (const f of ['workouts', 'routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods']) {
+  for (const f of ['workouts', 'routines', 'customEx', 'equipProfiles', 'gymCards', 'customFoods', 'mealTemplates']) {
     for (const x of list(S[f])) {
       if (!x || typeof x !== 'object') continue
       see(x._ts)
@@ -1202,6 +1194,7 @@ export function stampChange(prev, next, wall = Date.now()) {
   stampEntries(prev?.equipProfiles, next.equipProfiles, now)
   stampEntries(prev?.gymCards, next.gymCards, now)
   stampEntries(prev?.customFoods, next.customFoods, now)
+  stampEntries(prev?.mealTemplates, next.mealTemplates, now)
   stampDeletions(prev, next, now)
   stampEdits(prev, next, now)
   return now
@@ -1269,7 +1262,7 @@ export function localExtras(local, server) {
     .filter(([k, v]) => v != null && !(Array.isArray(v) && !v.length) && !(isMap(server?.[f]) && k in server[f])).length
   const measured = new Set(list(server?.measurements).map(e => e?.d))
   const hasMeals = v => isMap(v?.meals) && Object.values(v.meals).some(m => Array.isArray(m) && m.length > 0)
-  const setup = ['gymCards', 'equipProfiles', 'customFoods'].reduce((n, f) => n + list(local?.[f]).filter(x => x && x.id != null && !ids(f).has(x.id)).length, 0) +
+  const setup = ['gymCards', 'equipProfiles', 'customFoods', 'mealTemplates'].reduce((n, f) => n + list(local?.[f]).filter(x => x && x.id != null && !ids(f).has(x.id)).length, 0) +
     list(local?.measurements).filter(e => e && e.d != null && !measured.has(e.d)).length +
     Object.entries(isMap(local?.dayNotes) ? local.dayNotes : {}).filter(([k, v]) => readNote(v) && !readNote(server?.dayNotes?.[k])).length +
     Object.entries(isMap(local?.nutritionLogs) ? local.nutritionLogs : {}).filter(([k, v]) => hasMeals(v) && !hasMeals(server?.nutritionLogs?.[k])).length +

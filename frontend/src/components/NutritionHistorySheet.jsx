@@ -106,7 +106,7 @@ export default function NutritionHistorySheet({ close, onSelectDate }) {
         <div className="nutr-hist-stat-box">
           <span className="nutr-hist-stat-val">{t('{0} kcal', fmtNum(avgKcal))}</span>
           <span className="nutr-hist-stat-sub">
-            {t('Daily average')} ({t('{0} kcal avg', fmtNum(avgKcal))})
+            {t('Daily average')}
           </span>
           <span className="nutr-hist-stat-sub">
             {t('P {0}g · C {1}g · F {2}g', fmtNum(avgProt), fmtNum(avgCarbs), fmtNum(avgFat))}

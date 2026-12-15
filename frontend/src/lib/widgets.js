@@ -23,9 +23,6 @@ import { MOBILE, nativePlatform } from './mobile.js'
 import { EXIDX } from './exercises.js'
 import { t, tn, dateLocale } from './i18n.js'
 import { effectiveRoutines, exLine, bestWeightForEntry, sessionVolume, lastBW } from './history.js'
-import { streakInfo } from './streak.js'
-import { challengesOn, monthChallenges, progressOf } from './challenges.js'
-import { challengeTitle, challengeCount, doneLine } from './challenge-copy.js'
 import { deriveSessionName } from './session-merge.js'
 import { queueOf, weekTally } from './queue.js'
 import { workoutsLeft } from './week-left.js'
@@ -107,17 +104,15 @@ const round1 = n => Math.round(n * 10) / 10
 // 12400 → "12.4k", 980 → "980": a widget has room for four or five characters.
 const compact = n => (n >= 10000 ? fmtNum(round1(n / 1000)) + 'k' : fmtNum(Math.round(n)))
 
-function streakOf (S, today) {
-  let info
-  try { info = streakInfo(S, today) } catch { info = streakInfo({ workouts: [] }, today) }
+function streakOf () {
   return {
-    current: info.current,
-    best: info.best,
-    freezes: info.freezes,
-    weekDone: info.thisWeekDone,
-    next: info.next,
-    line: t('{0} week streak', info.current),
-    bestLine: t('Best: {0}', info.best),
+    current: 0,
+    best: 0,
+    freezes: 0,
+    weekDone: false,
+    next: null,
+    line: t('{0} week streak', 0),
+    bestLine: t('Best: {0}', 0),
   }
 }
 
@@ -183,27 +178,7 @@ function volumeOf (S, today) {
   }
 }
 
-// The month's challenges: how many are done, each with its words and how far, and the first one
-// still open as the line a small widget has room for.
-function challengesOfWidget (S, today) {
-  if (!challengesOn(S) || !(S.workouts || []).length) return null
-  try {
-    const month = monthChallenges(S, today.slice(0, 7))
-    const unit = S.unit === 'lb' ? 'lb' : 'kg'
-    const items = progressOf(S, month).map(p => ({ id: p.id, title: challengeTitle(p, unit), count: challengeCount(p, unit), pct: Math.round(p.pct * 100), done: p.done }))
-    if (!items.length) return null
-    const done = items.filter(i => i.done).length
-    const open = items.find(i => !i.done)
-    return {
-      month: month.key,
-      done,
-      total: items.length,
-      items,
-      line: doneLine(done, items.length),
-      next: open ? `${open.title} · ${open.count}` : t('Gold month. Take a bow.'),
-    }
-  } catch { return null }
-}
+function challengesOfWidget () { return null }
 
 /** Everything the widgets show, as plain JSON (the `today` argument pins the clock for tests). */
 export function buildWidgetSnapshot (S, { today = todayISO() } = {}) {

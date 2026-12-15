@@ -376,6 +376,31 @@ describe('food-lookup: external & local lookup client', () => {
       expect(results.length).toBeGreaterThanOrEqual(1)
       expect(results[0].source).toBe('builtin')
     })
+
+    it('emits instant built-in hits via onProgress before external network fetches complete', async () => {
+      const resolvers = []
+      vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(resolve => {
+        resolvers.push(() => resolve({ ok: true, json: async () => ({ results: [], products: [] }) }))
+      }))
+
+      const progressSnapshots = []
+      const pending = searchExternalFoods('tavuk', 'tr', undefined, {
+        onProgress: items => progressSnapshots.push(items),
+      })
+
+      // Immediately after call, onProgress has already fired with local builtin hits
+      expect(progressSnapshots.length).toBeGreaterThanOrEqual(1)
+      expect(progressSnapshots[0].some(x => x.source === 'builtin')).toBe(true)
+
+      // Resolve all in-flight and fallback fetch promises cleanly
+      for (let i = 0; i < 6 && resolvers.length > 0; i++) {
+        const batch = resolvers.splice(0, resolvers.length)
+        batch.forEach(r => r())
+        await Promise.resolve()
+        await Promise.resolve()
+      }
+      await pending
+    })
   })
 
   describe('foodApiService', () => {

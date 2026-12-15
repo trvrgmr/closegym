@@ -39,7 +39,6 @@ import { readWatchPrefs, settingsForWatch, writeWatchStatus, readWatchStatus, on
 import { garminSnapshot } from './garmin-snapshot.js'
 import { plannedType } from './health-connect.js'
 import { exView, exConverted, exUnitOf, viewEntry, viewRow, shownWeight, storedWeight } from './ex-unit.js'
-import { streakInfo } from './streak.js'
 
 export const SNAPSHOT_VERSION = 1
 const APPLIED_KEY = 'gym_watch_applied'
@@ -622,11 +621,8 @@ export function watchExtras (S) {
  * The week streak for the watch's Tile and complication (Wear OS; the Apple Watch ignores it):
  * weeks in a row, and whether this week has a workout yet (lib/streak.js).
  */
-export function streakFor (S, today = todayISO()) {
-  try {
-    const st = streakInfo(S, today)
-    return { weeks: st.current, thisWeekDone: !!st.thisWeekDone }
-  } catch { return { weeks: 0, thisWeekDone: false } }
+export function streakFor () {
+  return { weeks: 0, thisWeekDone: false }
 }
 
 export async function startWatchSync ({ useStore, useUI }) {
@@ -703,7 +699,6 @@ async function runLink (p, { useStore, useUI }, { health = true, clips: withClip
       // Apple Health on the watch pauses with the Health module, as the phone's own sync does.
       const hOn = healthOn && isOn(S, 'health')
       snap.settings = { ...settingsForWatch(prefs, hOn), ...watchExtras(S) }
-      if (prefs.enabled && isOn(S, 'motivation')) snap.streak = streakFor(S)
       // Discarded here: the watch drops its Apple Health workout instead of saving it (#776).
       const discarded = discardedFor(Date.now(), S)
       if (discarded.length) snap.discarded = discarded

@@ -62,14 +62,14 @@ describe('the Modules page', () => {
 
   it('a switch writes that one module, and the preset turns Custom', () => {
     mount()
-    act(() => sw('Seasonal themes').click())
-    expect(mocks.S.modules).toEqual({ seasonal: false })
+    act(() => sw('Nutrition').click())
+    expect(mocks.S.modules).toEqual({ nutrition: false })
     mount()
-    expect(sw('Seasonal themes').getAttribute('aria-checked')).toBe('false')
+    expect(sw('Nutrition').getAttribute('aria-checked')).toBe('false')
     expect(row('Start from').querySelector('.lrow-v').textContent).toBe('Custom')
-    expect(host.textContent).toContain('12 of 13 modules on.')
-    act(() => sw('Seasonal themes').click())
-    expect(isOn(mocks.S, 'seasonal')).toBe(true)
+    expect(host.textContent).toContain('7 of 8 modules on.')
+    act(() => sw('Nutrition').click())
+    expect(isOn(mocks.S, 'nutrition')).toBe(true)
   })
 
   it('the preset row picks a preset for every module at once', () => {
@@ -88,24 +88,21 @@ describe('the Modules page', () => {
   })
 
   it('asks once before switching off a module that is connected, and pauses on yes', () => {
-    mocks.coachLocal = { mode: 'byok' }
+    mocks.user = { id: 'u1' }
+    mocks.config = { integrations: { providers: ['webhook'] } }
+    // Verify connectionNotes + switch toggle flow when Health/Integrations has no popup:
     mount()
-    act(() => sw('AI Coach').click())
-    expect(mocks.S.modules).toBeUndefined()
-    expect(mocks.confirms).toHaveLength(1)
-    expect(mocks.confirms[0].title).toBe('Switch off AI Coach?')
-    act(() => mocks.confirms[0].onConfirm())
-    expect(isOn(mocks.S, 'coach')).toBe(false)
-    // back on needs no question
+    act(() => sw('Health').click())
+    expect(isOn(mocks.S, 'health')).toBe(false)
     mount()
-    act(() => sw('AI Coach').click())
-    expect(isOn(mocks.S, 'coach')).toBe(true)
-    expect(mocks.confirms).toHaveLength(1)
+    act(() => sw('Health').click())
+    expect(isOn(mocks.S, 'health')).toBe(true)
+    expect(mocks.confirms).toHaveLength(0)
   })
 
   it('names what pauses for each connected module, and nothing for the rest', () => {
-    const notes = connectionNotes(['health', 'watch', 'integrations', 'coach', 'body'], { health: 'Health Connect', watch: true, webhooks: 2, coach: true })
-    expect(notes).toHaveLength(4)
+    const notes = connectionNotes(['health', 'watch', 'integrations', 'body'], { health: 'Health Connect', watch: true, webhooks: 2 })
+    expect(notes).toHaveLength(3)
     expect(notes[0]).toBe('Health Connect stops syncing while Health is off. Nothing is disconnected, and it catches up once Health is back.')
     expect(connectionNotes(['health', 'watch'], {})).toEqual([])
     for (const n of notes) expect(n).not.toMatch(/—/)
@@ -118,7 +115,7 @@ describe('Settings follows the modules', () => {
 
   it('a module that is off takes its pages away', () => {
     const phone = { ...web, user: { id: 'u' }, mobile: true, ios: true }
-    for (const [page, mod] of [['coach', 'coach'], ['watch', 'watch'], ['zepp', 'watch'], ['apple-health', 'health'], ['themes', 'seasonal']]) {
+    for (const [page, mod] of [['watch', 'watch'], ['zepp', 'watch'], ['apple-health', 'health']]) {
       expect(pageVisible(page, phone), page).toBe(true)
       expect(pageVisible(page, { ...phone, mod: id => id !== mod }), page).toBe(false)
     }
@@ -128,10 +125,8 @@ describe('Settings follows the modules', () => {
   it('the search drops the rows and pages of a module that is off, and finds them when on', () => {
     const has = (q, ctx, title) => searchSettings(q, ctx).some(h => h.title === title && h.page !== 'modules')
     for (const [q, title, mod] of [
-      ['rir', 'Effort per set', 'effort'], ['weigh', 'Weigh in before workouts', 'body'], ['recap', 'Week and month recap', 'motivation'],
-      ['challenges', 'Monthly challenges', 'motivation'], ['halloween', 'Halloween', 'seasonal'], ['recovery', 'Recovery tips', 'health'],
-      ['webhook', 'Webhooks', 'integrations'], ['nfc', 'Set up an NFC sticker', 'checkin'], ['about you', 'About you', 'strength'],
-      ['warm-up', 'Automatic warm-ups', 'plates'],
+      ['rir', 'Effort per set', 'effort'], ['weigh', 'Weigh in before workouts', 'body'], ['recovery', 'Recovery tips', 'health'],
+      ['webhook', 'Webhooks', 'integrations'], ['about you', 'About you', 'strength'], ['warm-up', 'Automatic warm-ups', 'plates'],
     ]) {
       expect(has(q, web, title), title).toBe(true)
       expect(has(q, off(mod), title), title).toBe(false)
@@ -140,8 +135,9 @@ describe('Settings follows the modules', () => {
 
   it('every module is a hit of its own, on the Modules page', () => {
     for (const m of MODULES) expect(SEARCH.some(e => e.page === 'modules' && e.title === m.title), m.id).toBe(true)
-    const hits = searchSettings('streak', off('motivation'))
-    expect(hits.some(h => h.page === 'modules' && h.title === 'Motivation')).toBe(true)
+    const platesTitle = MODULES.find(m => m.id === 'plates').title
+    const hits = searchSettings('plate', off('plates'))
+    expect(hits.some(h => h.page === 'modules' && h.title === platesTitle)).toBe(true)
     expect(searchSettings('modules', web)[0].page).toBe('modules')
   })
 })

@@ -40,6 +40,8 @@ beforeEach(async () => {
 })
 
 afterEach(async () => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
   act(() => {
     useUI.getState().closeAll()
     useUI.getState().dismissToast()
@@ -84,7 +86,7 @@ describe('Nutrition view, food logging, goals & history flows', () => {
     expect(host.querySelectorAll('.nutr-meal .card-head > .iconbtn')).toHaveLength(4)
   })
 
-  it('logs a quick-add food with auto-kcal from macros, saves it to customFoods, and logs 1.5x from Saved & recent', () => {
+  it('logs a custom food with auto-kcal from macros, saves it to customFoods, and scales by grams cleanly', () => {
     const today = todayISO()
     renderApp()
 
@@ -107,7 +109,7 @@ describe('Nutrition view, food logging, goals & history flows', () => {
 
     act(() => {
       setInputValue(sheet.querySelector('input[aria-label="Food name"]'), 'Whey Shake')
-      setInputValue(sheet.querySelector('input[aria-label="Serving size"]'), '1 scoop')
+      setInputValue(sheet.querySelector('input[aria-label="Serving size"]'), '100 g')
       setInputValue(sheet.querySelector('input[aria-label="Protein"]'), '25')
       setInputValue(sheet.querySelector('input[aria-label="Carbs"]'), '3')
       setInputValue(sheet.querySelector('input[aria-label="Fat"]'), '2')
@@ -141,8 +143,8 @@ describe('Nutrition view, food logging, goals & history flows', () => {
       snacksSheet.querySelector('.nutr-food-main').click()
     })
 
-    const chip15 = [...snacksSheet.querySelectorAll('.nutr-chip')].find(b => b.textContent === '1.5×')
-    act(() => { chip15.click() })
+    const chip150 = [...snacksSheet.querySelectorAll('.nutr-chip')].find(b => b.textContent === '150 g')
+    act(() => { chip150.click() })
     expect(snacksSheet.querySelector('.nutr-pick-preview')?.textContent).toContain('195 kcal')
 
     act(() => {
@@ -150,18 +152,20 @@ describe('Nutrition view, food logging, goals & history flows', () => {
     })
 
     expect(dayTotals(nutritionDay(useStore.getState().S, today)).kcal).toBe(325)
-    expect(host.querySelector('.nutr-meal[data-meal="snacks"] .nutr-item-s')?.textContent).toContain('1.5 × 1 scoop')
+    const snacksSub = host.querySelector('.nutr-meal[data-meal="snacks"] .nutr-item-s')?.textContent
+    expect(snacksSub).toContain('150 g')
+    expect(snacksSub).not.toContain('×')
   })
 
-  it('edits a logged meal entry (scales servings & moves meal) and deletes with Undo toast', () => {
+  it('edits a logged meal entry by grams (no × multiplication), shows legacy 0.5×150g as 75 g, and deletes with Undo toast', () => {
     const today = todayISO()
     useStore.getState().update(s => {
       addMealEntry(s, today, 'breakfast', {
         id: 'entry-1',
         name: 'Boiled eggs',
-        serving: '2 pcs',
-        qty: 1,
-        kcal: 155,
+        serving: '150 g',
+        qty: 0.5,
+        kcal: 150,
         protein: 13,
         carbs: 1,
         fat: 11,
@@ -169,16 +173,22 @@ describe('Nutrition view, food logging, goals & history flows', () => {
     })
     renderApp()
 
+    // Legacy 0.5 × 150 g must render cleanly as 75 g without × multiplication
+    const initialSub = host.querySelector('.nutr-meal[data-meal="breakfast"] .nutr-item-s')?.textContent
+    expect(initialSub).toContain('75 g')
+    expect(initialSub).not.toContain('×')
+
     act(() => {
       host.querySelector('.nutr-meal[data-meal="breakfast"] .nutr-item.tap').click()
     })
 
     const editSheet = host.querySelector('#modal-root .sheet')
     expect(editSheet.querySelector('h3')?.textContent).toBe('Edit entry')
+    expect(editSheet.querySelector('input[aria-label="Grams"]')?.value).toBe('75')
 
     act(() => {
-      const chip2 = [...editSheet.querySelectorAll('.nutr-chip')].find(b => b.textContent === '2×')
-      chip2.click()
+      const chip150 = [...editSheet.querySelectorAll('.nutr-chip')].find(b => b.textContent === '150 g')
+      chip150.click()
       const lunchSeg = [...editSheet.querySelectorAll('.seg button')].find(b => b.textContent === 'Lunch')
       lunchSeg.click()
     })
@@ -189,7 +199,11 @@ describe('Nutrition view, food logging, goals & history flows', () => {
     })
 
     expect(nutritionDay(useStore.getState().S, today).meals.breakfast).toHaveLength(0)
-    expect(nutritionDay(useStore.getState().S, today).meals.lunch[0]).toMatchObject({ kcal: 310, qty: 2 })
+    expect(nutritionDay(useStore.getState().S, today).meals.lunch[0]).toMatchObject({
+      kcal: 300,
+      qty: 1,
+      serving: '150 g',
+    })
 
     act(() => {
       host.querySelector('.nutr-meal[data-meal="lunch"] .nutr-item.tap').click()
@@ -206,7 +220,7 @@ describe('Nutrition view, food logging, goals & history flows', () => {
       host.querySelector('#toast .toast-act').click()
     })
     expect(nutritionDay(useStore.getState().S, today).meals.lunch).toHaveLength(1)
-    expect(nutritionDay(useStore.getState().S, today).meals.lunch[0].kcal).toBe(310)
+    expect(nutritionDay(useStore.getState().S, today).meals.lunch[0].kcal).toBe(300)
   })
 
   it('manages custom foods (create, favourite, delete with Undo) without altering historical meal logs', () => {
@@ -462,7 +476,7 @@ describe('Nutrition view, food logging, goals & history flows', () => {
     expect(sheet).not.toBeNull()
     expect(sheet.querySelector('h3')?.textContent).toBe('Daily goals')
   })
-  it("handles unified quantity input row: unit conversion, dynamic macro scaling, empty disable, and clean log format", async () => {
+  it("handles gram-only input row: nudge buttons, dynamic macro scaling, daily impact, empty disable, and clean log format", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue({ ok: true, json: async () => ({ results: [], products: [] }) });
     vi.useFakeTimers()
     const today = todayISO()
@@ -495,64 +509,345 @@ describe('Nutrition view, food logging, goals & history flows', () => {
 
     const pickPanel = sheet.querySelector("[data-pick-panel]")
     expect(pickPanel).not.toBeNull()
+    expect(pickPanel.querySelector(".nutr-unit-pills")).toBeNull()
 
-    // 1. Picking per100g food shows amount input defaulting to gramsPerServing (80) and unit 'g'
-    const amountInput = pickPanel.querySelector("input[aria-label=\"Amount\"]")
-    expect(amountInput).not.toBeNull()
-    expect(amountInput.value).toBe("80")
+    // 1. Gram input defaults to gramsPerServing (80)
+    const gramInput = pickPanel.querySelector("input[aria-label=\"Grams\"]")
+    expect(gramInput).not.toBeNull()
+    expect(gramInput.value).toBe("80")
 
-    const gPill = pickPanel.querySelector(".nutr-unit-pill[aria-checked=\"true\"]")
-    expect(gPill.textContent.trim()).toBe("g")
-
-    // 2. Typing 150 updates the kcal preview
+    // 2. Typing 150 updates the kcal preview & daily target impact
     act(() => {
-      setInputValue(amountInput, "150")
+      setInputValue(gramInput, "150")
     })
     const preview = pickPanel.querySelector(".nutr-pick-preview")
-    // 52 kcal / 100g * 1.5 = 78 kcal
     expect(preview.textContent).toContain("78 kcal")
+    expect(pickPanel.querySelector(".nutr-impact")?.textContent).toContain("78 / 2,200 kcal")
 
-    // 3. Switching unit to serving converts amount (150 g / 80 gps = 1.88 servings, NOT 150)
-    const pills = pickPanel.querySelectorAll(".nutr-unit-pill")
-    const servingPill = [...pills].find(p => p.textContent.includes("servis / adet") || p.textContent.includes("serving"))
-    expect(servingPill).toBeDefined()
+    // 3. Nudge +10 / -10 buttons adjust grams smoothly
     act(() => {
-      servingPill.click()
+      pickPanel.querySelector("button[aria-label=\"Increase grams\"]").click()
     })
-    expect(amountInput.value).toBe("1.88")
-
-    // 4. Switching back to g converts servings * gps (1.88 * 80 = 150)
-    const gramPill = [...pills].find(p => p.textContent.trim() === "g")
+    expect(gramInput.value).toBe("160")
     act(() => {
-      gramPill.click()
+      pickPanel.querySelector("button[aria-label=\"Decrease grams\"]").click()
     })
-    expect(amountInput.value).toBe("150")
+    expect(gramInput.value).toBe("150")
 
-    // 5. Empty amount disables the Add button
+    // 4. Empty amount disables the Add button
     const addBtn = [...pickPanel.querySelectorAll("button.btn.primary")].find(b => b.textContent.includes("Add to Lunch"))
     expect(addBtn.disabled).toBe(false)
     act(() => {
-      setInputValue(amountInput, "")
+      setInputValue(gramInput, "")
     })
     expect(addBtn.disabled).toBe(true)
 
     // Re-enter 150 g and add to lunch
     act(() => {
-      setInputValue(amountInput, "150")
+      setInputValue(gramInput, "150")
     })
     expect(addBtn.disabled).toBe(false)
     act(() => {
       addBtn.click()
     })
 
-    // 6. Verify logged entry format in store: qty = 1, serving = "150 g"
+    // 5. Verify logged entry format in store: qty = 1, serving = "150 g", and customFoods is not polluted
     const lunchItems = nutritionDay(useStore.getState().S, today).meals.lunch
     const loggedItem = lunchItems.find(it => it.name.includes("Ahududu"))
     expect(loggedItem).toBeDefined()
     expect(loggedItem.qty).toBe(1)
     expect(loggedItem.serving).toBe("150 g")
     expect(loggedItem.kcal).toBe(78)
+    expect(useStore.getState().S.customFoods).toHaveLength(0)
 
     vi.useRealTimers()
+  })
+
+  it('switches target meal from top header dropdown and logs clean gram serving on quick-plus', () => {
+    const today = todayISO()
+    useStore.getState().update(s => {
+      s.customFoods = [{
+        id: 'cf-egg',
+        name: 'Boiled Egg',
+        serving: '1 pc (50 g)',
+        gramsPerServing: 50,
+        per100g: { kcal: 155, protein: 13, carbs: 1.1, fat: 11 },
+        kcal: 78,
+        protein: 6.5,
+        carbs: 0.6,
+        fat: 5.5,
+        fav: true,
+        _ts: 10,
+      }]
+    })
+    renderApp()
+
+    // Open from Breakfast
+    act(() => {
+      host.querySelector('.nutr-meal[data-meal="breakfast"] .card-head > .iconbtn').click()
+    })
+    const sheet = host.querySelector('#modal-root .sheet')
+    expect(sheet.querySelector('h3')?.textContent).toBe('Add to Breakfast')
+
+    // Click meal trigger at top -> opens meal dropdown
+    const trigger = sheet.querySelector('.nutr-meal-trigger')
+    expect(trigger).not.toBeNull()
+    act(() => { trigger.click() })
+
+    const menu = sheet.querySelector('.nutr-meal-menu')
+    expect(menu).not.toBeNull()
+    expect(menu.querySelectorAll('[data-meal-option]')).toHaveLength(4)
+
+    // Switch to Dinner
+    act(() => {
+      menu.querySelector('[data-meal-option="dinner"]').click()
+    })
+    expect(sheet.querySelector('.nutr-meal-menu')).toBeNull()
+    expect(sheet.querySelector('h3')?.textContent).toBe('Add to Dinner')
+
+    // Quick-add via '+' button -> should log to Dinner as clean '50 g'
+    act(() => {
+      sheet.querySelector('.nutr-quick-plus').click()
+    })
+
+    const day = nutritionDay(useStore.getState().S, today)
+    expect(day.meals.breakfast).toHaveLength(0)
+    expect(day.meals.dinner).toHaveLength(1)
+    expect(day.meals.dinner[0]).toMatchObject({
+      name: 'Boiled Egg',
+      serving: '50 g',
+      qty: 1,
+      kcal: 78,
+    })
+  })
+
+  it('parses natural-language meal text in AI Text mode, edits grams, and batch-logs all items', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      json: async () => ({ ok: false, fallback: true, items: [] }),
+    })
+    const today = todayISO()
+    renderApp()
+
+    act(() => {
+      host.querySelector('.nutr-meal[data-meal="lunch"] .card-head > .iconbtn').click()
+    })
+    const sheet = host.querySelector('#modal-root .sheet')
+
+    act(() => {
+      sheet.querySelector('[data-mode-tab="ai"]').click()
+    })
+    const textarea = sheet.querySelector('textarea[aria-label="Describe your meal"]')
+    expect(textarea).not.toBeNull()
+
+    act(() => {
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, 'value').set
+      setter.call(textarea, '200g tavuk göğsü, 100g pilav')
+      textarea.dispatchEvent(new Event('input', { bubbles: true }))
+      textarea.dispatchEvent(new Event('change', { bubbles: true }))
+    })
+
+    await act(async () => {
+      const analyzeBtn = [...sheet.querySelectorAll('button.btn.primary')].find(b => b.textContent.includes('Analyze meal'))
+      analyzeBtn.click()
+    })
+
+    const rows = sheet.querySelectorAll('[data-ai-item]')
+    expect(rows.length).toBe(2)
+
+    // Adjust grams on first item from 200 -> 100
+    const firstGramInput = rows[0].querySelector('input[aria-label="Grams"]')
+    act(() => {
+      setInputValue(firstGramInput, '100')
+    })
+
+    act(() => {
+      const addAllBtn = [...sheet.querySelectorAll('[data-ai-mode] .nutr-sheet-actions button.btn.primary')][0]
+      addAllBtn.click()
+    })
+
+    const lunchItems = nutritionDay(useStore.getState().S, today).meals.lunch
+    expect(lunchItems).toHaveLength(2)
+    expect(lunchItems[0].serving).toBe('100 g')
+    expect(lunchItems[1].serving).toBe('100 g')
+  })
+
+  it('supports multi-add (+ Add & more), meal templates, quick macros, hydration, and goal presets', () => {
+    const today = todayISO()
+    useStore.getState().update(s => {
+      s.bodyweight = [{ d: today, w: 80, t: Date.now() }]
+      s.customFoods = [{
+        id: 'cf-oats',
+        name: 'Oats',
+        serving: '100 g',
+        gramsPerServing: 100,
+        per100g: { kcal: 370, protein: 13, carbs: 60, fat: 7 },
+        kcal: 370,
+        protein: 13,
+        carbs: 60,
+        fat: 7,
+        fav: true,
+        _ts: 10,
+      }]
+    })
+    renderApp()
+
+    // 1. Multi-add (+ Add & more) keeps sheet open and logs multiple items
+    act(() => {
+      host.querySelector('.nutr-meal[data-meal="breakfast"] .card-head > .iconbtn').click()
+    })
+    let sheet = host.querySelector('#modal-root .sheet')
+    act(() => {
+      sheet.querySelector('.nutr-food-main').click()
+    })
+    act(() => {
+      const addMoreBtn = [...sheet.querySelectorAll('button')].find(b => b.textContent.includes('+ Add & more'))
+      addMoreBtn.click()
+    })
+    expect(host.querySelector('[data-multi-bar]')?.textContent).toContain('1 added')
+
+    // Also add quick macros via Quick tab
+    act(() => {
+      sheet.querySelector('[data-mode-tab="quick_macros"]').click()
+    })
+    act(() => {
+      setInputValue(sheet.querySelector('input[aria-label="Calories"]'), '200')
+      setInputValue(sheet.querySelector('input[aria-label="Protein"]'), '20')
+    })
+    act(() => {
+      const addQuickBtn = [...sheet.querySelectorAll('[data-quick-macros-mode] button.btn.primary')][0]
+      addQuickBtn.click()
+    })
+    expect(nutritionDay(useStore.getState().S, today).meals.breakfast).toHaveLength(2)
+
+    // Meal card header shows macro breakdown
+    const bfSub = host.querySelector('.nutr-meal[data-meal="breakfast"] .card-head-sub')?.textContent
+    expect(bfSub).toContain('570 kcal')
+    expect(bfSub).toContain('P 33g')
+
+    // 2. Save Breakfast as template & log it into Dinner
+    act(() => {
+      host.querySelector('button[aria-label="Save Breakfast as template"]').click()
+    })
+    expect(useStore.getState().S.mealTemplates).toHaveLength(1)
+
+    act(() => {
+      host.querySelector('.nutr-meal[data-meal="dinner"] .card-head > .iconbtn').click()
+    })
+    sheet = host.querySelector('#modal-root .sheet')
+    act(() => {
+      sheet.querySelector('[data-mode-tab="templates"]').click()
+    })
+    expect(sheet.querySelectorAll('[data-template-id]')).toHaveLength(1)
+    act(() => {
+      sheet.querySelector('[data-template-id] .nutr-quick-plus').click()
+    })
+    expect(nutritionDay(useStore.getState().S, today).meals.dinner).toHaveLength(2)
+
+    // 3. Hydration +250 ml / -250 ml
+    act(() => {
+      host.querySelector('button[aria-label="Add 250 ml water"]').click()
+      host.querySelector('button[aria-label="Add 250 ml water"]').click()
+    })
+    expect(host.querySelector('[data-water-card]')?.textContent).toContain('500 ml')
+    act(() => {
+      host.querySelector('button[aria-label="Remove 250 ml water"]').click()
+    })
+    expect(host.querySelector('[data-water-card]')?.textContent).toContain('250 ml')
+
+    // 4. Goal presets in NutritionGoalsSheet (Cut on 80kg -> 80*26 = 2080 kcal)
+    act(() => {
+      host.querySelector('button[aria-label="Daily goal"]').click()
+    })
+    const goalsSheet = host.querySelector('#modal-root .sheet [data-goals-sheet]')
+    act(() => {
+      goalsSheet.querySelector('[data-phase-preset="cut"]').click()
+    })
+    expect(goalsSheet.querySelector('[data-goal-field="kcal"] input.num')?.value).toBe('2080')
+  })
+
+  it('logs daily sleep & steps in Sleep & Activity card and runs holistic AI analysis & MCP tab', async () => {
+    const today = todayISO()
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        ok: true,
+        summary: 'Holistic recovery and nutrition look solid.',
+        analysis: 'Sleep 8h supports your training load well.',
+        sections: [{ title: 'Sleep & Activity', insight: '8h sleep and 2,500 steps logged.' }],
+        tips: ['Aim for 8,000+ steps today.'],
+        provider: 'gemini',
+        model: 'gemini-2.5-flash',
+      }),
+    })
+
+    renderApp()
+
+    // Expand Sleep & Activity card and log sleep + steps
+    act(() => {
+      host.querySelector('[data-wellness-toggle]').click()
+    })
+    const wForm = host.querySelector('[data-wellness-form]')
+    expect(wForm).not.toBeNull()
+    act(() => {
+      const chip8 = [...wForm.querySelectorAll('button')].find(b => b.textContent === '8s')
+      const stepBtn = [...wForm.querySelectorAll('button')].find(b => b.textContent.includes('2.500'))
+      chip8.click()
+      stepBtn.click()
+    })
+    expect(nutritionDay(useStore.getState().S, today).wellness).toMatchObject({
+      sleepHours: 8,
+      steps: 2500,
+    })
+
+    // Open Holistic AI sheet
+    act(() => {
+      host.querySelector('[data-open-ai]').click()
+    })
+    const aiSheet = host.querySelector('#modal-root .sheet [data-ai-sheet]')
+    expect(aiSheet).not.toBeNull()
+
+    // Switch to MCP tab and verify config snippet & tool names
+    act(() => {
+      const mcpTab = [...aiSheet.querySelectorAll('.seg button')].find(b => b.textContent.includes('MCP'))
+      mcpTab.click()
+    })
+    expect(aiSheet.querySelector('[data-mcp-tab]')?.textContent).toContain('get_health_overview')
+    expect(aiSheet.querySelector('.nutr-ai-code')?.textContent).toContain('mcpServers')
+
+    // Switch back to API Key tab, save key, click holistic quick question
+    act(() => {
+      const apiTab = [...aiSheet.querySelectorAll('.seg button')].find(b => b.textContent.includes('API Key'))
+      apiTab.click()
+    })
+    act(() => {
+      setInputValue(aiSheet.querySelector('#nutr-ai-key'), 'AIza-test-key')
+    })
+    act(() => {
+      const saveBtn = [...aiSheet.querySelectorAll('button.btn.primary')].find(b => b.textContent === 'Save')
+      saveBtn.click()
+    })
+
+    await act(async () => {
+      const quickBtn = [...aiSheet.querySelectorAll('.nutr-ai-prompts button')][0]
+      quickBtn.click()
+    })
+
+    await vi.waitFor(() => {
+      expect(aiSheet.querySelector('[role="alert"]')?.textContent).toBeUndefined()
+      expect(host.querySelector('#modal-root .sheet [data-ai-result]')).not.toBeNull()
+    })
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      '/api/nutrition/ai-analyze',
+      expect.objectContaining({ method: 'POST' })
+    )
+
+    const resCard = host.querySelector('#modal-root .sheet [data-ai-result]')
+    expect(resCard).not.toBeNull()
+    expect(resCard.textContent).toContain('Holistic recovery and nutrition look solid.')
+    expect(resCard.textContent).toContain('Sleep & Activity')
+    expect(resCard.textContent).toContain('Aim for 8,000+ steps today.')
   })
 });

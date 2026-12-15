@@ -53,7 +53,7 @@ describe('starter plan chooser', () => {
     starterPlanSheet()
     const host = renderTop()
     expect([...host.querySelectorAll('.item .tt')].map(el => el.textContent))
-      .toEqual(['Push / Pull / Legs', 'Upper / Lower', 'Full Body', '5×5'])
+      .toEqual(['Push / Pull / Legs', 'Upper / Lower', 'Full Body', 'Torso / Limbs', 'Anterior / Posterior'])
     expect(rowFor(host, 'Upper / Lower').querySelector('.ss').textContent).toContain('4 days per week')
   })
 
@@ -62,10 +62,10 @@ describe('starter plan chooser', () => {
     choose('Upper / Lower')
 
     expect(useUI.getState().sheets).toHaveLength(0)   // no confirmation was raised
-    expect(nameOn(1)).toBe('Upper A')
-    expect(nameOn(2)).toBe('Lower A')
-    expect(nameOn(4)).toBe('Upper B')
-    expect(nameOn(5)).toBe('Lower B')
+    expect(nameOn(1)).toBe('Upper Body')
+    expect(nameOn(2)).toBe('Lower Body')
+    expect(nameOn(4)).toBe('Upper Body')
+    expect(nameOn(5)).toBe('Lower Body')
     expect(S().week[0]).toEqual(['mine'])             // untouched weekdays stay put
     expect(S().week[6]).toEqual(['mine'])
     expect(S().routines[0].name).toBe('My routine')   // and nothing is deleted
@@ -78,7 +78,7 @@ describe('starter plan chooser', () => {
     const week = structuredClone(S().week)
     expect(loadStarterPlan('upper-lower')).toBe(true)
     expect(S().routines.map(r => r.id)).toEqual(ids)
-    expect(S().routines.filter(r => r.name === 'Upper A')).toHaveLength(1)
+    expect(S().routines.filter(r => r.name === 'Upper Body')).toHaveLength(1)
     expect(S().week).toEqual(week)
   })
 
@@ -93,15 +93,15 @@ describe('starter plan chooser', () => {
     expect(S().routines).toHaveLength(1)
 
     act(() => { buttonFor(confirm, 'Load plan').click() })
-    expect(nameOn(1)).toBe('Full Body A')
-    expect(nameOn(3)).toBe('Full Body B')
-    expect(nameOn(5)).toBe('Full Body C')
+    expect(nameOn(1)).toBe('Full Body')
+    expect(nameOn(3)).toBe('Full Body')
+    expect(nameOn(5)).toBe('Full Body')
   })
 
   it('leaves everything alone when the confirmation is cancelled', () => {
     useStore.setState(s => ({ S: { ...s.S, week: { 1: ['mine'] } } }))
     const before = structuredClone(S())
-    choose('5×5')
+    choose('Push / Pull / Legs')
 
     const confirm = renderTop()
     act(() => { buttonFor(confirm, 'Cancel').click() })
@@ -111,9 +111,9 @@ describe('starter plan chooser', () => {
 
   it('does not ask when only weekdays outside the plan are occupied', () => {
     useStore.setState(s => ({ S: { ...s.S, week: { 2: ['mine'], 4: ['mine'] } } }))   // Tue + Thu
-    choose('5×5')                                                                // wants Mon/Wed/Fri
+    choose('Push / Pull / Legs')                                                   // wants Mon/Wed/Fri (1, 3, 5)
     expect(useUI.getState().sheets).toHaveLength(0)
-    expect(nameOn(1)).toBe('5×5 A')
+    expect(nameOn(1)).toBe('Push Day')
   })
 })
 
@@ -135,7 +135,7 @@ describe('starter plan chooser, fitted to equipment', () => {
     const host = renderTop()
     expect(chip(host, 'As written').className).toContain('on')
     act(() => { rowFor(host, 'Push / Pull / Legs').click() })
-    expect(exIds()).toContain('0025')   // the barbell bench press
+    expect(exIds()).toContain('0047')   // the barbell incline bench press
   })
 
   it('starts on the profile the library is filtered by, and fits the plan to it', () => {
@@ -144,17 +144,17 @@ describe('starter plan chooser, fitted to equipment', () => {
     const host = renderTop()
     expect(chip(host, 'Home').className).toContain('on')
     act(() => { rowFor(host, 'Push / Pull / Legs').click() })
-    expect(exIds()).not.toContain('0025')
+    expect(exIds()).not.toContain('0047')
     expect(useUI.getState().toastMsg).toMatch(/^Push \/ Pull \/ Legs loaded, fitted to "Home": \d+ swapped, 0 dropped$/)
   })
 
   it('lets you pick a profile by hand', () => {
-    useStore.setState(s => ({ S: { ...s.S, equipProfiles: [home], activeEquipId: '', equipFilterOn: false } }))
+    useStore.setState(s => ({ ...s, S: { ...s.S, equipProfiles: [home], activeEquipId: '', equipFilterOn: false } }))
     starterPlanSheet()
     const host = renderTop()
     act(() => { chip(host, 'Home').click() })
-    act(() => { rowFor(host, '5×5').click() })
-    expect(exIds()).not.toContain('0043')   // no barbell squat on a dumbbell-only profile
+    act(() => { rowFor(host, 'Push / Pull / Legs').click() })
+    expect(exIds()).not.toContain('0047')   // no barbell on a dumbbell-only profile
   })
 
   it('adds a fitted plan beside a same-named routine with other exercises, instead of reusing it', () => {
@@ -180,8 +180,8 @@ describe('loadStarterPlan', () => {
     const first = S().routines.slice(1).map(r => r.id)
     loadStarterPlan('full-body')
     const second = S().routines.slice(4).map(r => r.id)
-    expect(S().routines).toHaveLength(7)
-    expect(new Set([...first, ...second]).size).toBe(6)
+    expect(S().routines).toHaveLength(5)
+    expect(new Set([...first, ...second]).size).toBe(4)
   })
 
   it('refuses a plan it does not know and changes nothing', () => {

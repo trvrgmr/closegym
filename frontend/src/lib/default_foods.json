@@ -393,7 +393,7 @@
     },
     "serving": "1 dilim (30 g)",
     "gramsPerServing": 30,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "peynir",
       "kahvalti"
@@ -531,7 +531,7 @@
     },
     "serving": "1 kase (180 g)",
     "gramsPerServing": 180,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "cacik",
       "cacık",
@@ -1360,7 +1360,7 @@
     },
     "serving": "1 kase (250 g)",
     "gramsPerServing": 250,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "ezogelin",
       "corba",
@@ -1626,7 +1626,7 @@
     },
     "serving": "2 yemek kaşığı (60 g)",
     "gramsPerServing": 60,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "humus",
       "nohut",
@@ -2033,7 +2033,7 @@
     },
     "serving": "1 dilim (25 g)",
     "gramsPerServing": 25,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "peynir",
       "kasar"
@@ -2174,7 +2174,7 @@
     },
     "serving": "1 su bardağı (200 ml)",
     "gramsPerServing": 200,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "kefir",
       "probiyotik"
@@ -2360,7 +2360,7 @@
     },
     "serving": "1 porsiyon (180 g)",
     "gramsPerServing": 180,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "kiymali yumurta",
       "kıymalı yumurta",
@@ -2561,7 +2561,7 @@
     },
     "serving": "1 porsiyon (220 g)",
     "gramsPerServing": 220,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "kuru fasulye",
       "tencere yemegi",
@@ -2847,7 +2847,7 @@
     },
     "serving": "1 adet lahmacun (120 g)",
     "gramsPerServing": 120,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "lahmacun",
       "turk pizzasi",
@@ -2926,7 +2926,7 @@
     },
     "serving": "100 g",
     "gramsPerServing": 100,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "peynir",
       "lor",
@@ -3085,7 +3085,7 @@
     },
     "serving": "1 porsiyon (200 g)",
     "gramsPerServing": 200,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "menemen",
       "yumurta",
@@ -3321,7 +3321,7 @@
     },
     "serving": "1 porsiyon (220 g)",
     "gramsPerServing": 220,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "nohut yemegi",
       "tencere",
@@ -3402,7 +3402,7 @@
     },
     "serving": "1 orta boy (150 g)",
     "gramsPerServing": 150,
-    "category": "carb",
+    "category": "grain",
     "tags": [
       "patates",
       "potato"
@@ -3461,7 +3461,7 @@
     },
     "serving": "1 porsiyon (130 g)",
     "gramsPerServing": 130,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "omlet",
       "peynirli omlet",
@@ -3607,7 +3607,7 @@
     },
     "serving": "1 porsiyon (150 g)",
     "gramsPerServing": 150,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "piyaz",
       "fasulye",
@@ -4069,7 +4069,7 @@
     },
     "serving": "1 su bardağı (200 ml)",
     "gramsPerServing": 200,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "sut",
       "milk"
@@ -4087,7 +4087,7 @@
     },
     "serving": "1 kase (200 g)",
     "gramsPerServing": 200,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "yogurt",
       "protein"
@@ -4286,7 +4286,7 @@
     },
     "serving": "1 orta boy (130 g)",
     "gramsPerServing": 130,
-    "category": "carb",
+    "category": "grain",
     "tags": [
       "tatli",
       "patates"
@@ -4600,7 +4600,7 @@
     },
     "serving": "1 kase (250 g)",
     "gramsPerServing": 250,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "tavuk suyu",
       "corba",
@@ -4620,7 +4620,7 @@
     },
     "serving": "1 porsiyon (250 g)",
     "gramsPerServing": 250,
-    "category": "meal",
+    "category": "dish",
     "tags": [
       "tavuklu pilav",
       "pilav",
@@ -4992,7 +4992,7 @@
     },
     "serving": "1 kase (200 g)",
     "gramsPerServing": 200,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "yogurt"
     ]
@@ -5130,7 +5130,7 @@
     },
     "serving": "1 adet büyük (50 g)",
     "gramsPerServing": 50,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "egg",
       "protein",
@@ -5149,7 +5149,7 @@
     },
     "serving": "1 adet büyük (33 g)",
     "gramsPerServing": 33,
-    "category": "dairy_egg",
+    "category": "dairy",
     "tags": [
       "egg",
       "white",
@@ -5231,5 +5231,485 @@
       "fasulye",
       "taze"
     ]
+  },
+  {
+    "id": "cat:sutas-suzme-peynir",
+    "name": "Süzme Peynir (Tam Yağlı)",
+    "nameEn": "Strained White Cheese",
+    "per100g": { "kcal": 245, "protein": 12.5, "carbs": 3.5, "fat": 20 },
+    "serving": "50 g",
+    "gramsPerServing": 50,
+    "category": "dairy",
+    "tags": ["peynir", "suzme", "kahvalti", "cheese"]
+  },
+  {
+    "id": "cat:ezine-peyniri",
+    "name": "Ezine Peyniri",
+    "nameEn": "Ezine Feta Cheese",
+    "per100g": { "kcal": 310, "protein": 17, "carbs": 1.5, "fat": 26 },
+    "serving": "40 g",
+    "gramsPerServing": 40,
+    "category": "dairy",
+    "tags": ["peynir", "ezine", "beyaz peynir", "kahvalti", "feta"]
+  },
+  {
+    "id": "cat:cheddar",
+    "name": "Cheddar Peyniri",
+    "nameEn": "Cheddar Cheese",
+    "per100g": { "kcal": 403, "protein": 24.9, "carbs": 1.3, "fat": 33.1 },
+    "serving": "25 g",
+    "gramsPerServing": 25,
+    "category": "dairy",
+    "tags": ["cheddar", "peynir", "burger", "cheese"]
+  },
+  {
+    "id": "cat:protein-sut",
+    "name": "Proteinli Süt (Laktozsuz)",
+    "nameEn": "High Protein Milk",
+    "per100g": { "kcal": 54, "protein": 5.5, "carbs": 5.2, "fat": 1.2 },
+    "serving": "250 g",
+    "gramsPerServing": 250,
+    "category": "dairy",
+    "tags": ["sut", "protein", "laktozsuz", "milk"]
+  },
+  {
+    "id": "cat:quark-sade",
+    "name": "Quark (Sade)",
+    "nameEn": "Plain Quark",
+    "per100g": { "kcal": 68, "protein": 12, "carbs": 4, "fat": 0.3 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "dairy",
+    "tags": ["quark", "yogurt", "protein", "sporcu"]
+  },
+  {
+    "id": "cat:skyr-sade",
+    "name": "Skyr (Sade)",
+    "nameEn": "Plain Skyr",
+    "per100g": { "kcal": 63, "protein": 11, "carbs": 4, "fat": 0.2 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "dairy",
+    "tags": ["skyr", "yogurt", "protein", "sporcu"]
+  },
+  {
+    "id": "cat:protein-puding",
+    "name": "Protein Puding",
+    "nameEn": "High Protein Pudding",
+    "per100g": { "kcal": 78, "protein": 10, "carbs": 6, "fat": 1.5 },
+    "serving": "200 g",
+    "gramsPerServing": 200,
+    "category": "supplement",
+    "tags": ["puding", "protein", "tatli", "sporcu", "pudding"]
+  },
+  {
+    "id": "cat:bitkisel-protein",
+    "name": "Bitkisel / Bezelye Protein Tozu",
+    "nameEn": "Plant / Pea Protein Powder",
+    "per100g": { "kcal": 375, "protein": 76, "carbs": 6, "fat": 5 },
+    "serving": "30 g",
+    "gramsPerServing": 30,
+    "category": "supplement",
+    "tags": ["vegan", "bezelye", "protein", "supplement", "pea"]
+  },
+  {
+    "id": "cat:gainer-tozu",
+    "name": "Mass Gainer Tozu",
+    "nameEn": "Mass Gainer Powder",
+    "per100g": { "kcal": 385, "protein": 20, "carbs": 70, "fat": 3 },
+    "serving": "100 g",
+    "gramsPerServing": 100,
+    "category": "supplement",
+    "tags": ["gainer", "kilo", "hacim", "karbonhidrat", "supplement"]
+  },
+  {
+    "id": "cat:pirinc-unu",
+    "name": "Pirinç Unu (Cream of Rice)",
+    "nameEn": "Rice Flour / Cream of Rice",
+    "per100g": { "kcal": 366, "protein": 6, "carbs": 80, "fat": 1.4 },
+    "serving": "50 g",
+    "gramsPerServing": 50,
+    "category": "grain",
+    "tags": ["pirinc unu", "cream of rice", "sporcu", "karbonhidrat"]
+  },
+  {
+    "id": "cat:tavuk-but-derisiz-pismis",
+    "name": "Tavuk But (Derisiz, Pişmiş)",
+    "nameEn": "Chicken Thigh (Skinless, Cooked)",
+    "per100g": { "kcal": 195, "protein": 26, "carbs": 0, "fat": 9.8 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "meat",
+    "tags": ["tavuk", "but", "pismis", "chicken", "thigh"]
+  },
+  {
+    "id": "cat:hindi-kiyma-cig",
+    "name": "Hindi Kıyma (Yağsız, Çiğ)",
+    "nameEn": "Lean Ground Turkey (Raw)",
+    "per100g": { "kcal": 120, "protein": 22.5, "carbs": 0, "fat": 3 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "meat",
+    "tags": ["hindi", "kiyma", "cig", "raw", "turkey"]
+  },
+  {
+    "id": "cat:dana-kusbasi-yagsiz-cig",
+    "name": "Dana Kuşbaşı (Yağsız, Çiğ)",
+    "nameEn": "Lean Beef Cubes (Raw)",
+    "per100g": { "kcal": 143, "protein": 21.5, "carbs": 0, "fat": 6 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "meat",
+    "tags": ["dana", "kusbasi", "et", "cig", "raw", "beef"]
+  },
+  {
+    "id": "cat:hamsi-izgara",
+    "name": "Hamsi (Izgara / Fırın)",
+    "nameEn": "Anchovies (Grilled / Baked)",
+    "per100g": { "kcal": 160, "protein": 23, "carbs": 0, "fat": 7 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "fish",
+    "tags": ["hamsi", "balik", "izgara", "anchovy"]
+  },
+  {
+    "id": "cat:palamut-izgara",
+    "name": "Palamut (Izgara / Fırın)",
+    "nameEn": "Bonito Fish (Grilled)",
+    "per100g": { "kcal": 175, "protein": 24, "carbs": 0, "fat": 8.5 },
+    "serving": "200 g",
+    "gramsPerServing": 200,
+    "category": "fish",
+    "tags": ["palamut", "balik", "izgara", "bonito"]
+  },
+  {
+    "id": "cat:alabalik-izgara",
+    "name": "Alabalık (Izgara)",
+    "nameEn": "Trout (Grilled)",
+    "per100g": { "kcal": 148, "protein": 21, "carbs": 0, "fat": 6.6 },
+    "serving": "200 g",
+    "gramsPerServing": 200,
+    "category": "fish",
+    "tags": ["alabalik", "balik", "trout"]
+  },
+  {
+    "id": "cat:ton-baligi-suda",
+    "name": "Ton Balığı (Suda, Süzülmüş)",
+    "nameEn": "Canned Tuna in Water (Drained)",
+    "per100g": { "kcal": 116, "protein": 25.5, "carbs": 0, "fat": 1 },
+    "serving": "80 g",
+    "gramsPerServing": 80,
+    "category": "fish",
+    "tags": ["ton", "balik", "konserve", "suda", "tuna"]
+  },
+  {
+    "id": "cat:jasmin-pirinc-cig",
+    "name": "Jasmin Pirinç (Çiğ)",
+    "nameEn": "Jasmine Rice (Raw)",
+    "per100g": { "kcal": 360, "protein": 7, "carbs": 80, "fat": 0.5 },
+    "serving": "80 g",
+    "gramsPerServing": 80,
+    "category": "grain",
+    "tags": ["jasmin", "jasmine", "pirinc", "cig", "rice"]
+  },
+  {
+    "id": "cat:lavas-ekmegi",
+    "name": "Lavaş Ekmeği",
+    "nameEn": "Lavash Flatbread",
+    "per100g": { "kcal": 275, "protein": 8.8, "carbs": 55, "fat": 2 },
+    "serving": "70 g",
+    "gramsPerServing": 70,
+    "category": "grain",
+    "tags": ["lavas", "durum", "ekmek", "wrap", "flatbread"]
+  },
+  {
+    "id": "cat:tortilla-tam-bugday",
+    "name": "Tam Buğday Tortilla / Lavaş",
+    "nameEn": "Whole Wheat Tortilla",
+    "per100g": { "kcal": 290, "protein": 9.5, "carbs": 49, "fat": 6 },
+    "serving": "60 g",
+    "gramsPerServing": 60,
+    "category": "grain",
+    "tags": ["tortilla", "wrap", "lavas", "tam bugday"]
+  },
+  {
+    "id": "cat:kuskus-pismis",
+    "name": "Kuskus (Pişmiş)",
+    "nameEn": "Couscous (Cooked)",
+    "per100g": { "kcal": 112, "protein": 3.8, "carbs": 23.2, "fat": 0.2 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "grain",
+    "tags": ["kuskus", "couscous", "pismis"]
+  },
+  {
+    "id": "cat:eriste-pismis",
+    "name": "Erişte (Pişmiş)",
+    "nameEn": "Turkish Egg Noodles (Cooked)",
+    "per100g": { "kcal": 145, "protein": 5.2, "carbs": 26, "fat": 2.2 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "grain",
+    "tags": ["eriste", "makarna", "noodle"]
+  },
+  {
+    "id": "cat:granola-sekersiz",
+    "name": "Granola (Şekersiz)",
+    "nameEn": "Unsweetened Granola",
+    "per100g": { "kcal": 425, "protein": 12, "carbs": 56, "fat": 16 },
+    "serving": "40 g",
+    "gramsPerServing": 40,
+    "category": "grain",
+    "tags": ["granola", "yulaf", "kahvalti"]
+  },
+  {
+    "id": "cat:musli",
+    "name": "Müsli (Sade)",
+    "nameEn": "Plain Muesli",
+    "per100g": { "kcal": 365, "protein": 10.5, "carbs": 66, "fat": 6 },
+    "serving": "50 g",
+    "gramsPerServing": 50,
+    "category": "grain",
+    "tags": ["musli", "muesli", "yulaf", "kahvalti"]
+  },
+  {
+    "id": "cat:firin-patates",
+    "name": "Patates (Fırın / Airfryer)",
+    "nameEn": "Baked Potato",
+    "per100g": { "kcal": 93, "protein": 2.5, "carbs": 21.2, "fat": 0.1 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "grain",
+    "tags": ["patates", "firin", "airfryer", "baked potato"]
+  },
+  {
+    "id": "cat:yayla-corbasi",
+    "name": "Yayla Çorbası",
+    "nameEn": "Yogurt & Rice Soup (Yayla)",
+    "per100g": { "kcal": 56, "protein": 2.2, "carbs": 6.5, "fat": 2.3 },
+    "serving": "250 g",
+    "gramsPerServing": 250,
+    "category": "dish",
+    "tags": ["yayla", "corba", "soup", "ev yemegi"]
+  },
+  {
+    "id": "cat:domates-corbasi",
+    "name": "Domates Çorbası",
+    "nameEn": "Tomato Soup",
+    "per100g": { "kcal": 48, "protein": 1.2, "carbs": 6.8, "fat": 1.8 },
+    "serving": "250 g",
+    "gramsPerServing": 250,
+    "category": "dish",
+    "tags": ["domates", "corba", "tomato soup"]
+  },
+  {
+    "id": "cat:tavuk-suyu-corba",
+    "name": "Tavuk Suyu Çorbası",
+    "nameEn": "Chicken Noodle Soup",
+    "per100g": { "kcal": 52, "protein": 4.5, "carbs": 4.2, "fat": 1.8 },
+    "serving": "250 g",
+    "gramsPerServing": 250,
+    "category": "dish",
+    "tags": ["tavuk", "corba", "chicken soup"]
+  },
+  {
+    "id": "cat:et-sote",
+    "name": "Et Sote (Dana)",
+    "nameEn": "Beef Saute",
+    "per100g": { "kcal": 165, "protein": 17, "carbs": 3.8, "fat": 9 },
+    "serving": "200 g",
+    "gramsPerServing": 200,
+    "category": "dish",
+    "tags": ["et", "dana", "sote", "ev yemegi", "beef"]
+  },
+  {
+    "id": "cat:kiymali-makarna",
+    "name": "Kıymalı Makarna",
+    "nameEn": "Pasta with Ground Beef",
+    "per100g": { "kcal": 162, "protein": 9.2, "carbs": 19.5, "fat": 5.2 },
+    "serving": "250 g",
+    "gramsPerServing": 250,
+    "category": "dish",
+    "tags": ["makarna", "kiyma", "bolonez", "pasta"]
+  },
+  {
+    "id": "cat:tavuk-sis",
+    "name": "Tavuk Şiş",
+    "nameEn": "Chicken Shish Kebab",
+    "per100g": { "kcal": 158, "protein": 27, "carbs": 1.5, "fat": 4.5 },
+    "serving": "180 g",
+    "gramsPerServing": 180,
+    "category": "dish",
+    "tags": ["tavuk", "sis", "izgara", "kebab"]
+  },
+  {
+    "id": "cat:adana-kebap",
+    "name": "Adana Kebap",
+    "nameEn": "Adana Kebab",
+    "per100g": { "kcal": 265, "protein": 18, "carbs": 2, "fat": 21 },
+    "serving": "180 g",
+    "gramsPerServing": 180,
+    "category": "dish",
+    "tags": ["adana", "kebap", "izgara", "kebab"]
+  },
+  {
+    "id": "cat:et-doner-porsiyon",
+    "name": "Et Döner (Sade)",
+    "nameEn": "Beef Doner (Plain Meat)",
+    "per100g": { "kcal": 245, "protein": 22, "carbs": 2, "fat": 16.5 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "dish",
+    "tags": ["doner", "et", "beef"]
+  },
+  {
+    "id": "cat:turk-kahvesi-sade",
+    "name": "Türk Kahvesi (Sade)",
+    "nameEn": "Turkish Coffee (Unsweetened)",
+    "per100g": { "kcal": 5, "protein": 0.2, "carbs": 0.8, "fat": 0.1 },
+    "serving": "70 g",
+    "gramsPerServing": 70,
+    "category": "beverage",
+    "tags": ["kahve", "turk kahvesi", "sade", "coffee"]
+  },
+  {
+    "id": "cat:filtre-kahve",
+    "name": "Filtre Kahve / Americano (Sade)",
+    "nameEn": "Black Filter Coffee / Americano",
+    "per100g": { "kcal": 2, "protein": 0.1, "carbs": 0, "fat": 0 },
+    "serving": "250 g",
+    "gramsPerServing": 250,
+    "category": "beverage",
+    "tags": ["kahve", "filtre", "americano", "coffee"]
+  },
+  {
+    "id": "cat:latte-sutlu",
+    "name": "Caffe Latte (Sütlü, Şekersiz)",
+    "nameEn": "Caffe Latte (Unsweetened)",
+    "per100g": { "kcal": 42, "protein": 2.4, "carbs": 3.6, "fat": 2 },
+    "serving": "250 g",
+    "gramsPerServing": 250,
+    "category": "beverage",
+    "tags": ["latte", "kahve", "sutlu", "coffee"]
+  },
+  {
+    "id": "cat:cappuccino",
+    "name": "Cappuccino (Şekersiz)",
+    "nameEn": "Cappuccino (Unsweetened)",
+    "per100g": { "kcal": 38, "protein": 2.2, "carbs": 3.2, "fat": 1.8 },
+    "serving": "200 g",
+    "gramsPerServing": 200,
+    "category": "beverage",
+    "tags": ["cappuccino", "kahve", "coffee"]
+  },
+  {
+    "id": "cat:cay-sekersiz",
+    "name": "Siyah / Yeşil Çay (Şekersiz)",
+    "nameEn": "Black / Green Tea (Unsweetened)",
+    "per100g": { "kcal": 1, "protein": 0, "carbs": 0.2, "fat": 0 },
+    "serving": "150 g",
+    "gramsPerServing": 150,
+    "category": "beverage",
+    "tags": ["cay", "yesil cay", "tea"]
+  },
+  {
+    "id": "cat:portakal-suyu-taze",
+    "name": "Taze Sıkılmış Portakal Suyu",
+    "nameEn": "Fresh Orange Juice",
+    "per100g": { "kcal": 45, "protein": 0.7, "carbs": 10.4, "fat": 0.2 },
+    "serving": "200 g",
+    "gramsPerServing": 200,
+    "category": "beverage",
+    "tags": ["portakal", "meyve suyu", "orange juice"]
+  },
+  {
+    "id": "cat:maden-suyu",
+    "name": "Maden Suyu (Sade)",
+    "nameEn": "Sparkling Mineral Water",
+    "per100g": { "kcal": 0, "protein": 0, "carbs": 0, "fat": 0 },
+    "serving": "200 g",
+    "gramsPerServing": 200,
+    "category": "beverage",
+    "tags": ["maden suyu", "soda", "mineral water"]
+  },
+  {
+    "id": "cat:domates-salcasi",
+    "name": "Domates Salçası",
+    "nameEn": "Tomato Paste",
+    "per100g": { "kcal": 82, "protein": 4.3, "carbs": 18.9, "fat": 0.5 },
+    "serving": "20 g",
+    "gramsPerServing": 20,
+    "category": "other",
+    "tags": ["salca", "domates", "sos", "tomato paste"]
+  },
+  {
+    "id": "cat:ketcap",
+    "name": "Ketçap",
+    "nameEn": "Ketchup",
+    "per100g": { "kcal": 112, "protein": 1.3, "carbs": 25.8, "fat": 0.2 },
+    "serving": "15 g",
+    "gramsPerServing": 15,
+    "category": "other",
+    "tags": ["ketcap", "ketchup", "sos"]
+  },
+  {
+    "id": "cat:mayonez",
+    "name": "Mayonez",
+    "nameEn": "Mayonnaise",
+    "per100g": { "kcal": 680, "protein": 1, "carbs": 1, "fat": 75 },
+    "serving": "15 g",
+    "gramsPerServing": 15,
+    "category": "oil",
+    "tags": ["mayonez", "mayo", "sos", "yag"]
+  },
+  {
+    "id": "cat:hardal",
+    "name": "Hardal",
+    "nameEn": "Mustard",
+    "per100g": { "kcal": 66, "protein": 4.4, "carbs": 5.3, "fat": 4 },
+    "serving": "10 g",
+    "gramsPerServing": 10,
+    "category": "other",
+    "tags": ["hardal", "mustard", "sos"]
+  },
+  {
+    "id": "cat:soya-sosu",
+    "name": "Soya Sosu",
+    "nameEn": "Soy Sauce",
+    "per100g": { "kcal": 53, "protein": 8.1, "carbs": 4.9, "fat": 0.1 },
+    "serving": "15 g",
+    "gramsPerServing": 15,
+    "category": "other",
+    "tags": ["soya", "sos", "soy sauce"]
+  },
+  {
+    "id": "cat:nar-eksisi",
+    "name": "Nar Ekşisi",
+    "nameEn": "Pomegranate Molasses",
+    "per100g": { "kcal": 270, "protein": 0.5, "carbs": 66, "fat": 0 },
+    "serving": "15 g",
+    "gramsPerServing": 15,
+    "category": "other",
+    "tags": ["nar eksisi", "sos", "salata"]
+  },
+  {
+    "id": "cat:siriracha-aci-sos",
+    "name": "Acı Sos (Sriracha)",
+    "nameEn": "Sriracha Hot Sauce",
+    "per100g": { "kcal": 93, "protein": 2, "carbs": 19, "fat": 1 },
+    "serving": "10 g",
+    "gramsPerServing": 10,
+    "category": "other",
+    "tags": ["aci sos", "sriracha", "sos", "hot sauce"]
+  },
+  {
+    "id": "cat:bitter-cikolata-70",
+    "name": "Bitter Çikolata (%70 Kakao)",
+    "nameEn": "Dark Chocolate 70%",
+    "per100g": { "kcal": 598, "protein": 7.8, "carbs": 46, "fat": 42.6 },
+    "serving": "20 g",
+    "gramsPerServing": 20,
+    "category": "other",
+    "tags": ["cikolata", "bitter", "dark chocolate", "tatli"]
   }
 ]

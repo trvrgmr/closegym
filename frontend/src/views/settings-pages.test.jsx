@@ -132,52 +132,25 @@ describe('the root', () => {
     expect(rowTitled('Workout').querySelector('.lrow-v').textContent).toBe('No rest timer · Cards')
   })
 
-  it('signed in, Reminders is there and the card names the account; on the phone app the Coach too', () => {
+  it('signed in, Reminders is there and the card names the account', () => {
     mocks.user = { id: 'u1', name: 'Dana' }
     mount()
     expect(titles()).toContain('Reminders')
-    expect(titles()).not.toContain('AI Coach')
     expect(host.querySelector('.sp-acct .lrow-t').textContent).toBe('Dana')
     expect(host.querySelector('.sp-avatar').textContent).toBe('D')
     mocks.user = null
     mocks.MOBILE = true
     mount()
     expect(titles()).toContain('Reminders')
-    expect(titles()).toContain('AI Coach')
     expect(host.querySelector('.sp-acct .lrow-t').textContent).toBe('This phone')
   })
 
-  it('a row opens its page; the Coach row opens the phone Coach setup; the card opens Account', () => {
+  it('a row opens its page; the card opens Account', () => {
     mocks.MOBILE = true
     mount()
     act(() => rowTitled('Timer alerts').click())
-    act(() => rowTitled('AI Coach').click())
     act(() => host.querySelector('.sp-acct').click())
-    expect(mocks.navs).toEqual([['/settings/alerts'], ['/coach/setup'], ['/settings/account']])
-  })
-
-  it('in a hosted app, an admin gets the Coach row too, straight to the Coach card of the admin dashboard', () => {
-    mocks.config = { coach: { enabled: true } }
-    mocks.user = { id: 'u1', name: 'Dana' }
-    mount()
-    expect(titles()).not.toContain('AI Coach')
-    mocks.user = { id: 'u1', name: 'Dana', admin: true }
-    mount()
-    expect(rowTitled('AI Coach').textContent).toContain('Admin')
-    act(() => rowTitled('AI Coach').click())
-    expect(mocks.navs).toEqual([['/admin', { state: { section: 'coach' } }]])
-  })
-
-  it('only while the server offers the Coach, so the row never leads to an admin page without it (#683)', () => {
-    mocks.user = { id: 'u1', name: 'Dana', admin: true }
-    mount()
-    expect(titles()).not.toContain('AI Coach')
-    mocks.config = { coach: null }
-    mount()
-    expect(titles()).not.toContain('AI Coach')
-    mocks.config = { coach: { enabled: true } }
-    mount()
-    expect(titles()).toContain('AI Coach')
+    expect(mocks.navs).toEqual([['/settings/alerts'], ['/settings/account']])
   })
 
   it('searches every setting and a hit goes to its page with the row to flash', () => {
@@ -230,9 +203,8 @@ describe('the search lands on a row', () => {
 
   it('finds the rows that used to be missing', () => {
     const tr = s => s
-    const web = { ...guestWeb, user: { id: 'u' }, synced: true, pushOK: true, reminderOn: true, nudge: true }
+    const web = { ...guestWeb, user: { id: 'u' }, synced: true, pushOK: true, reminderOn: true }
     expect(searchSettings('reminder time', web, tr).map(h => h.title)).toEqual(['Reminder time'])
-    expect(searchSettings('tone', web, tr).map(h => h.title)).toContain('Nudge tone')
     expect(searchSettings('test notification', web, tr).map(h => h.title)).toEqual(['Send test notification'])
     expect(searchSettings('server', web, tr).map(h => h.title)).toContain('Sync now')
     expect(searchSettings('sync', web, tr).map(h => h.title)).toContain('Sync now')
@@ -252,9 +224,9 @@ describe('the search lands on a row', () => {
   it('never offers a page this device does not have, even under a parent it has', () => {
     const tr = s => s
     const web = { ...guestWeb, user: { id: 'u' }, synced: true, pushOK: true }
-    expect(pageVisible('reminders', web)).toBe(true)
-    expect(searchSettings('gym reminder', web, tr).map(h => h.title)).not.toContain('Gym reminder')
-    expect(searchSettings('gym reminder', { ...web, mobile: true }, tr).map(h => h.title)).toContain('Gym reminder')
+    expect(pageVisible('integrations', web)).toBe(true)
+    expect(searchSettings('health connect', web, tr).some(h => h.page === 'health-connect')).toBe(false)
+    expect(searchSettings('health connect', { ...web, mobile: true, android: true }, tr).some(h => h.page === 'health-connect')).toBe(true)
   })
 
   it('a web reminder row waits for push to answer, and flashes Push notifications when it stays off', async () => {
@@ -263,7 +235,7 @@ describe('the search lands on a row', () => {
       mocks.user = { id: 'u1', name: 'Dana' }
       mocks.push = true
       mocks.S.reminder = { on: true, time: '17:30' }
-      mount('reminders', 'Nudge me when I skip a planned workout', 'Push notifications')
+      mount('reminders', 'Reminder time', 'Push notifications')
       await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
       expect(rowTitled('Push notifications').classList.contains('sp-flash')).toBe(true)
       expect(mocks.toast).toHaveBeenCalledWith('Turn on push notifications first.')
@@ -272,9 +244,9 @@ describe('the search lands on a row', () => {
       mocks.pushOn = true
       mocks.toast.mockClear()
       act(() => root.render(null))
-      mount('reminders', 'Nudge me when I skip a planned workout', 'Push notifications')
+      mount('reminders', 'Reminder time', 'Push notifications')
       await act(async () => { await vi.advanceTimersByTimeAsync(50) })
-      expect(rowTitled('Nudge me when I skip a planned workout').classList.contains('sp-flash')).toBe(true)
+      expect(rowTitled('Reminder time').classList.contains('sp-flash')).toBe(true)
       await act(async () => { await vi.advanceTimersByTimeAsync(1600) })
       expect(mocks.toast).not.toHaveBeenCalled()
     } finally { vi.useRealTimers() }
@@ -308,7 +280,7 @@ describe('the pages', () => {
   it('each search entry is a row on its page (guest in a browser)', () => {
     const byPage = {}
     for (const e of SEARCH) if (pageVisible(PAGES[e.page].parent || e.page, guestWeb) && (!e.when || e.when(guestWeb))) (byPage[e.page] ||= []).push(e.title)
-    expect(Object.keys(byPage).sort()).toEqual(['about', 'advanced', 'alerts', 'data', 'equipment', 'integrations', 'look', 'modules', 'plan', 'themes', 'units', 'workout'])
+    expect(Object.keys(byPage).sort()).toEqual(['about', 'advanced', 'alerts', 'data', 'equipment', 'integrations', 'look', 'modules', 'plan', 'units', 'workout'])
     for (const [page, want] of Object.entries(byPage)) {
       mount(page)
       // A row, or a button with the same words (the "Works with" chips on Integrations).
@@ -384,8 +356,8 @@ describe('the pages', () => {
   })
 
   it('a search hit flashes its row', () => {
-    mount('alerts', 'Flash the screen')
-    expect(rowTitled('Flash the screen').classList.contains('sp-flash')).toBe(true)
+    mount('alerts', 'Sound')
+    expect(rowTitled('Sound').classList.contains('sp-flash')).toBe(true)
   })
 })
 
@@ -454,14 +426,7 @@ describe('searchSettings', () => {
   it('names Fine-tuning under Workout, and keeps to the rows this device shows', () => {
     expect(pageTrail('advanced', tr)).toBe('Workout › Fine-tuning')
     expect(searchSettings('overtime', guestWeb, tr)[0].trail).toBe('Workout › Fine-tuning')
-    expect(searchSettings('nudge', guestWeb, tr)).toEqual([])                              // no Reminders for a web guest
-    expect(searchSettings('nudge', { ...guestWeb, user: { id: 'u' } }, tr)).toEqual([])         // no push in this browser
-    expect(searchSettings('nudge', { ...guestWeb, user: { id: 'u' }, pushOK: true }, tr)).toEqual([])   // the reminder is off
-    expect(searchSettings('nudge', { ...guestWeb, user: { id: 'u' }, pushOK: true, reminderOn: true }, tr).map(h => h.title)).toEqual(['Nudge me when I skip a planned workout'])
-    expect(searchSettings('nudge', { ...guestWeb, mobile: true, reminderOn: true }, tr).map(h => h.title)).toEqual(['Nudge me when I skip a planned workout'])
-    // the AI Coach module's own row on Settings → Modules is the one hit a web guest gets
-    expect(searchSettings('coach', guestWeb, tr).filter(h => h.page !== 'modules')).toEqual([])
-    expect(searchSettings('coach', { ...guestWeb, mobile: true }, tr)[0].page).toBe('coach')
+    expect(searchSettings('reminder', guestWeb, tr)).toEqual([])                              // no Reminders for a web guest
     expect(searchSettings('vibrate silent', { ...guestWeb, mobile: true, android: true }, tr).map(h => h.title)).toEqual(['Vibrate on silent too'])
     expect(searchSettings('   ', guestWeb, tr)).toEqual([])
   })
@@ -496,7 +461,6 @@ describe('searchSettings', () => {
       expect(titles).not.toContain('Weight and reps buttons')
       expect(titles).not.toContain('Superset buttons in the exercise header')
     } finally { await setLang('en') }
-    expect(searchSettings('tone', { ...guestWeb, user: { id: 'u' }, pushOK: true, reminderOn: true, nudge: true }, s => s).map(h => h.title)).toContain('Nudge tone')
     expect(searchSettings('json', guestWeb, s => s).map(h => h.title)).toContain('Export backup (JSON)')
   })
 })

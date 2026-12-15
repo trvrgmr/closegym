@@ -2,8 +2,6 @@ import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useStore } from '../store/useStore.js'
 import { effectiveRoutines, effectiveRoutineIds, nextTrainingDay, lastBW, setsDoneActive } from '../lib/history.js'
-import { streakInfo } from '../lib/streak.js'
-import { StreakFlame, StreakMeta, StreakParty } from '../components/Streak.jsx'
 import { fmtNum, fmtDate, todayISO, isoOf, weekStartOf, weekDayOffset, DAYS, DAYN } from '../lib/format.js'
 import { t, tn, dateLocale } from '../lib/i18n.js'
 import { bwSheet, goalSheet, dayOverrideSheet, calendarSheet, startFlow, starterPlanSheet, bwDeltaColor, weighInsSheet } from '../sheets.jsx'
@@ -15,7 +13,6 @@ import MiniBodyMap from '../components/MiniBodyMap.jsx'
 import { queueOf, queueView, weekTally, pinState } from '../lib/queue.js'
 import { workoutsLeft } from '../lib/week-left.js'
 import { WeeklySetsHomeLine } from '../components/WeeklySets.jsx'
-import { RecapHomeCard } from '../components/Recap.jsx'
 import { scheduleModeOf } from '../lib/rotation.js'
 import { useConnectionTrouble } from '../components/SyncBanner.jsx'
 import { Button } from '../components/ui.jsx'
@@ -25,13 +22,11 @@ import { dayNoteOf } from '../lib/day-notes.js'
 import { weighInAt } from '../lib/bodyweight.js'
 import WeightRate from '../components/WeightRate.jsx'
 import { programmeChip } from '../lib/programmes.js'
-import { SeasonDeco } from '../components/Seasonal.jsx'
 import { WrappedHomeCard } from '../components/WrappedEntry.jsx'
 import RecoveryHint from '../components/RecoveryHint.jsx'
-import { ChallengesCard } from '../components/Challenges.jsx'
 import { isOn } from '../lib/modules.js'
-import { nutritionDay, hasLoggedMeals, dayTotals, dietConsistencyScore } from '../lib/nutrition.js'
-import { useCoachGate } from '../lib/use-coach-gate.js'
+import { nutritionDay, hasLoggedMeals, dayTotals, dietConsistencyScore, suggestMealForTime } from '../lib/nutrition.js'
+import NutritionAiSheet from '../components/NutritionAiSheet.jsx'
 import { useUI } from '../store/useUI.js'
 import NutritionFoodSheet from '../components/NutritionFoodSheet.jsx'
 import NutritionGoalsSheet from '../components/NutritionGoalsSheet.jsx'
@@ -115,48 +110,9 @@ export default function Home() {
   const tally = weekTally(S, todayISO())
   const { done: doneThisWeek, planned: plannedPerWeek } = tally
   const left = workoutsLeft(S, todayISO())
-  // The streak with its best run and freezes (lib/streak.js), read back from the workouts.
-  const todayKey = todayISO()
-  const streak = useMemo(() => streakInfo(S, todayKey), [S.workouts, S.weekStart, todayKey]) // eslint-disable-line react-hooks/exhaustive-deps
   // Settings → Modules (lib/modules.js): what a module switched off hides here.
   const on = id => isOn(S, id)
   const bwPoints = S.bodyweight.slice(-30).map(b => ({ t: weighInAt(b), y: b.w, d: b.d }))
-
-  // AI Coach readiness & status computed from today's training and nutrition
-  const hasWorkoutToday = loggedToday.length > 0 || !!doneToday
-  const hasMealsToday = useMemo(() => {
-    try {
-      return hasLoggedMeals(nutritionDay(S, todayISO()))
-    } catch {
-      return false
-    }
-  }, [S.nutritionLogs])
-  const hasPlannedWorkout = todayRoutines.length > 0 && !hasWorkoutToday
-  const gate = useCoachGate()
-  const coachOk = gate.ok
-  const openCoach = prompt => {
-    if (coachOk) {
-      if (prompt) nav("/coach", { state: { prompt } })
-      else nav("/coach")
-    } else {
-      nav("/coach/setup")
-    }
-  }
-  const coachStatusSub = useMemo(() => {
-    if (!coachOk) {
-      return t("AI Coach setup required · Tap to configure")
-    }
-    if (hasWorkoutToday && hasMealsToday) {
-      return t("Today’s workout and macros logged · Analysis ready")
-    }
-    if (hasWorkoutToday && !hasMealsToday) {
-      return t("Workout logged · Log meals for nutrition analysis")
-    }
-    if (hasMealsToday && hasPlannedWorkout) {
-      return t("Meals logged · Workout pending")
-    }
-    return t("Weekly performance & calorie correlation ready")
-  }, [coachOk, hasWorkoutToday, hasMealsToday, hasPlannedWorkout])
 
   // 7-day Nutrition adherence & consistency score
   const dietScore = useMemo(() => {
@@ -186,7 +142,7 @@ export default function Home() {
 
   const openAddFood = () => {
     useUI.getState().openSheet(close => (
-      <NutritionFoodSheet dateISO={todayISO()} close={close} />
+      <NutritionFoodSheet dateISO={todayISO()} initialMeal={suggestMealForTime()} close={close} />
     ))
   }
 
@@ -200,6 +156,10 @@ export default function Home() {
     useUI.getState().openSheet(close => <NutritionGoalsSheet close={close} />)
   }
 
+  const openHealthAi = () => {
+    useUI.getState().openSheet(close => <NutritionAiSheet activeDate={todayISO()} close={close} />)
+  }
+
   // today's session shown right under the week strip
   const onToday = () => { if (S.active) nav('/workout'); else if (todayRoutines.length) startFlow(effectiveRoutineIds(S, todayISO())); else dayOverrideSheet(todayISO()) }
   // A chip on the coach week's progress row starts that one routine, in any order. A session
@@ -209,9 +169,11 @@ export default function Home() {
 
   return <div className="narrow">
     <div className="hdr">
-      <SeasonDeco spot="header-bats" />
       <div><h1>{user ? t('Hi {0}', user.name) : 'openGym'}</h1><div className="sub">{today.toLocaleDateString(dateLocale(), { weekday: 'long', day: 'numeric', month: 'long' })}</div></div>
-      <button className="iconbtn" data-tour="settings-gear" onClick={() => nav('/settings')} aria-label={trouble ? t('Settings') + ', ' + t('Connection problem') : t('Settings')}><Icon name="gear" />{trouble && <span className="tab-dot" aria-hidden="true" />}</button>
+      <div className="hdr-actions">
+        <button className="iconbtn" onClick={openHealthAi} aria-label={t('AI Health Analysis')} title={t('AI Health Analysis')}><Icon name="sparkles" /></button>
+        <button className="iconbtn" data-tour="settings-gear" onClick={() => nav('/settings')} aria-label={trouble ? t('Settings') + ', ' + t('Connection problem') : t('Settings')}><Icon name="gear" />{trouble && <span className="tab-dot" aria-hidden="true" />}</button>
+      </div>
     </div>
 
     <div className="card">
@@ -272,53 +234,7 @@ export default function Home() {
           {t('Choose a different workout')}
         </Button>
       </div>}
-      <SeasonDeco spot="home-hero" />
     </div>
-
-    {/* AI Coach Hero Entry Card (lib/coach.js, views/CoachChat.jsx) */}
-    {on('coach') && (
-      <div className="card tap-host coach-home-card" data-tour="coach-card">
-        <CardHead
-          icon="sparkles"
-          tint="var(--acc)"
-          eyebrow={t('AI Coach')}
-          title={t('Performance & Nutrition Coach')}
-          sub={coachStatusSub}
-          open={{ onClick: () => openCoach() }}
-          action={
-            <Button size="sm" variant="tinted" icon="sparkles" onClick={() => openCoach()}>
-              {coachOk ? t('Ask') : t('Set up')}
-            </Button>
-          }
-        />
-        <div className="coach-home-pills">
-          <button
-            type="button"
-            className="coach-home-pill"
-            onClick={() => openCoach(t('Weekly analysis'))}
-          >
-            <Icon name="chart" />
-            <span>{t('Weekly analysis')}</span>
-          </button>
-          <button
-            type="button"
-            className="coach-home-pill"
-            onClick={() => openCoach(t('Macro status'))}
-          >
-            <Icon name="nutrition" />
-            <span>{t('Macro status')}</span>
-          </button>
-          <button
-            type="button"
-            className="coach-home-pill"
-            onClick={() => openCoach(t('Ask Coach'))}
-          >
-            <Icon name="sparkles" />
-            <span>{coachOk ? t('Ask Coach') : t('Set up')}</span>
-          </button>
-        </div>
-      </div>
-    )}
 
     {/* Dedicated Nutrition 7-Day & Consistency Card */}
     {on('nutrition') && (
@@ -420,29 +336,11 @@ export default function Home() {
       </div>
     )}
 
-    {/* Monday: Your week; the 1st: Your month (lib/recap.js). Off in Settings → Look & Home. */}
-    <RecapHomeCard S={S} />
-
-    {/* Christmas (lib/seasonal.js): the advent calendar's card, 1 to 24 December, from the theme's chunk. */}
-    <SeasonDeco spot="home-advent" />
-
     {/* December and January: the year in openGym is ready (lib/wrapped.js homeCardYear). */}
-    {on('motivation') && <WrappedHomeCard S={S} />}
+    <WrappedHomeCard S={S} />
 
     {/* What has rested and what is still recovering, kindly (lib/recovery-hint.js). */}
     {on('health') && <RecoveryHint S={S} />}
-
-    {/* This month's three challenges and how far you are (lib/challenges.js). */}
-    <ChallengesCard S={S} />
-
-    {/* Jump to the gym check-in cards (QR membership codes). Shown here as a quick tap on
-        arrival at the gym; folds away per user via the "Gym check-in" switch in Settings. */}
-    {on('checkin') && (
-      <div className="card tap-host checkin-card">
-        <CardHead icon="qr" tint="var(--blue)" eyebrow={t('At the gym')} title={t('Check in')} open={{ onClick: () => nav('/checkin') }}
-          action={<Icon name="chevronRight" className="chev" />} />
-      </div>
-    )}
 
     {!S.routines.length && !S.active && (
       <div className="card">
@@ -490,23 +388,6 @@ export default function Home() {
       </>}
     </div>}
 
-    {/* The streak opens its calendar from its text (CardHead open); the weekly-sets line and the
-        party banner are buttons of their own beside it, not inside a card that is a button. */}
-    {on('motivation') ? <div className="card tap-host streak-card">
-      <SeasonDeco spot="home-streak" />
-      {/* in season, a Santa hat on the flame (components/Seasonal.jsx) */}
-      <CardHead className="streak-head" glyph={<span className="streak-flame-wrap"><StreakFlame lit={streak.current > 0} /><SeasonDeco spot="streak-flame" /></span>}
-        title={t('{0} week streak', streak.current)} open={{ onClick: () => calendarSheet(), haspopup: 'dialog' }}
-        sub={<>{doneThisWeek}{plannedPerWeek ? ' / ' + plannedPerWeek : ''} {t('this week')} · {tn('{0} workout total', '{0} workouts total', S.workouts.length)}</>}
-        action={<Icon name="calendar" className="chev" style={{ fontSize: 'var(--fs-title3)' }} />} />
-      {(streak.best > 0 || streak.freezes > 0) && <div className="muted small card-head-indent streak-meta-line"><StreakMeta info={streak} /></div>}
-      <StreakParty S={S} info={streak} tally={tally} />
-      {/* Settings → Look & Home → Weekly sets on Home (lib/muscle-targets.js): the muscle with
-          the most room this week, one tap from the Stats card. */}
-      {/* Straight to Stats → Lifts, where the card is, not to the top of Overview (P5 deep link). */}
-      {S.homeMuscleSets === true && <WeeklySetsHomeLine S={S} onOpen={() => nav('/stats?section=lifts')} />}
-    </div>
-      // Motivation off: no streak card, but the weekly sets line it carried keeps a card of its own.
-      : S.homeMuscleSets === true && <div className="card wsets-solo"><WeeklySetsHomeLine S={S} onOpen={() => nav('/stats?section=lifts')} /></div>}
+    {S.homeMuscleSets === true && <div className="card wsets-solo"><WeeklySetsHomeLine S={S} onOpen={() => nav('/stats?section=lifts')} /></div>}
   </div>
 }

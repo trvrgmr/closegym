@@ -88,7 +88,7 @@ export function withYear(S, list, year) {
   const next = [...new Set([...w[list], year])].sort((a, b) => a - b).slice(-5)
   return { ...w, [list]: next }
 }
-export const notifyOn = S => S?.wrappedNotify !== false && isOn(S, 'motivation')
+export const notifyOn = S => S?.wrappedNotify !== false
 
 /** The year Home's card is about now, or null: in season, with workouts that year, not yet opened or dismissed. */
 export function homeCardYear(S, now = new Date()) {

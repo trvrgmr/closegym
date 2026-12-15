@@ -52,22 +52,22 @@ describe('modules', () => {
     applyPreset(s, 'training')
     expect(isOn(s, 'effort')).toBe(true)
     expect(isOn(s, 'plates')).toBe(true)
-    for (const id of ['body', 'health', 'motivation', 'coach', 'seasonal', 'checkin']) expect(isOn(s, id)).toBe(false)
+    for (const id of ['body', 'health', 'nutrition', 'integrations', 'strength']) expect(isOn(s, id)).toBe(false)
   })
 
   it('one switch away from a preset is Custom, and keeps the other keys', () => {
     const s = { modules: { foo: 1 } }
     applyPreset(s, 'body')
-    setModule(s, 'seasonal', true)
+    setModule(s, 'nutrition', true)
     expect(presetOf(s)).toBe('custom')
     expect(s.modules.foo).toBe(1)
     setModule(s, 'nope', true)
     expect('nope' in s.modules).toBe(false)
-    expect(moduleStates(s).seasonal).toBe(true)
+    expect(moduleStates(s).nutrition).toBe(true)
   })
 
   it('names what a change switches off', () => {
-    expect(turnedOff({}, presetModules('training')).sort()).toEqual(['body', 'checkin', 'coach', 'health', 'integrations', 'motivation', 'nutrition', 'seasonal', 'strength', 'videos'])
-    expect(turnedOff({ modules: { body: false } }, { body: false, coach: false })).toEqual(['coach'])
+    expect(turnedOff({}, presetModules('training')).sort()).toEqual(['body', 'health', 'integrations', 'nutrition', 'strength'])
+    expect(turnedOff({ modules: { body: false } }, { body: false, health: false })).toEqual(['health'])
   })
 })

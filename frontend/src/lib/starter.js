@@ -9,38 +9,130 @@ import { uid } from './format.js'
 import { EXIDX } from './exercises.js'
 import { eqAvailable, ALL_EQUIPMENT } from './equipment.js'
 
+// Default rep range: 3 sets x 8 reps (midpoint of 6-10 range)
+const S3R8 = (id) => [id, 3, 8]
+
 const PPL = [
-  ['push', 'Push Day', 'barbell', [['0025', 4, 8], ['0047', 3, 10], ['0426', 3, 10], ['0334', 3, 12], ['0241', 3, 12], ['0251', 3, 10]]],
-  ['pull', 'Pull Day', 'pullup', [['2330', 4, 10], ['0027', 4, 8], ['1323', 3, 10], ['0031', 3, 10], ['0313', 3, 12]]],
-  ['legs', 'Leg Day', 'legs', [['0043', 4, 8], ['0085', 3, 10], ['0739', 3, 12], ['0585', 3, 12], ['0586', 3, 12], ['0605', 4, 15]]]
+  ['push', 'Push Day', 'barbell', [
+    S3R8('1454'), // Shoulder Press Machine
+    S3R8('0334'), // Lateral Raise
+    S3R8('1030'), // Peck Deck Fly
+    S3R8('0047'), // Incline Bench Press
+    S3R8('0201'), // Triceps Extension
+    S3R8('0194'), // Overhead Triceps Extension
+  ]],
+  ['pull', 'Pull Day', 'pullup', [
+    S3R8('2330'), // Lat Pulldown
+    S3R8('0861'), // Upperback Row
+    S3R8('0602'), // Rear Delt Fly
+    S3R8('0294'), // Biceps Curl
+  ]],
+  ['legs', 'Leg Day', 'legs', [
+    S3R8('0585'), // Leg Extension
+    S3R8('0586'), // Leg Curl
+    S3R8('2224'), // Leg Press
+    S3R8('0598'), // Adductor Machine
+    S3R8('0085'), // RDL/SLDL
+    S3R8('1372'), // Standing Calf Raise
+    S3R8('0274'), // Crunch
+  ]]
 ]
 
 const UPPER_LOWER = [
-  ['upper-a', 'Upper A', 'barbell', [['0025', 3, 8], ['2330', 3, 10], ['0047', 2, 10], ['1323', 2, 10], ['0334', 2, 12], ['0241', 2, 12], ['0031', 2, 12]]],
-  ['lower-a', 'Lower A', 'legs', [['0043', 3, 8], ['0085', 3, 8], ['0739', 2, 10], ['0586', 2, 12], ['0605', 3, 15]]],
-  ['upper-b', 'Upper B', 'barbell', [['0047', 3, 8], ['0027', 3, 8], ['0426', 2, 10], ['2330', 2, 10], ['0334', 2, 12], ['0241', 2, 12], ['0313', 2, 12]]],
-  ['lower-b', 'Lower B', 'legs', [['0739', 3, 10], ['0085', 2, 10], ['0585', 2, 12], ['0586', 3, 12], ['0605', 3, 15]]]
+  ['upper', 'Upper Body', 'barbell', [
+    S3R8('1030'), // Peck Deck Fly
+    S3R8('2330'), // Lat Pulldown
+    S3R8('1350'), // Machine Row
+    S3R8('1454'), // Shoulder Press Machine
+    S3R8('0334'), // Lateral Raise
+    S3R8('0201'), // Triceps Extension
+    S3R8('0194'), // Overhead Triceps Extension
+    S3R8('0294'), // Biceps Curl
+  ]],
+  ['lower', 'Lower Body', 'legs', [
+    S3R8('2224'), // Leg Press
+    S3R8('0586'), // Leg Curl
+    S3R8('0585'), // Leg Extension
+    S3R8('0598'), // Adductor Machine
+    S3R8('0085'), // RDL/SLDL
+    S3R8('1372'), // Standing Calf Raise
+    S3R8('0274'), // Crunches
+  ]]
 ]
 
 const FULL_BODY = [
-  ['fb-a', 'Full Body A', 'figureStrength', [['0043', 3, 8], ['0025', 3, 8], ['2330', 3, 10], ['0586', 3, 12], ['0334', 2, 12], ['0031', 2, 12]]],
-  ['fb-b', 'Full Body B', 'figureStrength', [['0085', 3, 8], ['0047', 3, 10], ['1323', 3, 10], ['0585', 3, 12], ['0334', 2, 12], ['0241', 2, 12]]],
-  ['fb-c', 'Full Body C', 'figureStrength', [['0739', 3, 10], ['0025', 2, 10], ['0027', 3, 10], ['0426', 2, 10], ['0586', 3, 12], ['0605', 3, 15]]]
+  ['fullbody', 'Full Body', 'figureStrength', [
+    S3R8('0334'), // Lateral Raise
+    S3R8('2330'), // Lat Pulldown
+    S3R8('1350'), // Machine Row
+    S3R8('1454'), // Shoulder Press Machine
+    S3R8('1030'), // Peck Deck Fly
+    S3R8('0201'), // Triceps Extension
+    S3R8('0294'), // Biceps Curl
+    S3R8('0585'), // Leg Extension
+    S3R8('0598'), // Adductor Machine
+    S3R8('0586'), // Leg Curl
+    S3R8('0085'), // RDL/SLDL
+    S3R8('0738'), // Calf Press
+  ]]
 ]
 
-const FIVE_BY_FIVE = [
-  ['5x5-a', '5×5 A', 'barbell', [['0043', 5, 5], ['0025', 5, 5], ['0027', 5, 5]]],
-  ['5x5-b', '5×5 B', 'barbell', [['0085', 5, 5], ['0426', 5, 5], ['2330', 5, 5]]],
-  ['5x5-c', '5×5 C', 'barbell', [['0739', 5, 5], ['0047', 5, 5], ['1323', 5, 5]]]
+const TORSO_LIMBS = [
+  ['torso', 'Torso Day', 'barbell', [
+    S3R8('1454'), // Shoulder Press Machine
+    S3R8('0334'), // Lateral Raise
+    S3R8('1030'), // Peck Deck Fly
+    S3R8('2330'), // Lat Pulldown
+    S3R8('0861'), // Upperback Row
+    S3R8('0047'), // Incline Bench Press
+    S3R8('0602'), // Rear Delt Fly
+    S3R8('0274'), // Crunches
+  ]],
+  ['limbs', 'Limbs Day', 'legs', [
+    S3R8('0201'), // Triceps Extension
+    S3R8('0194'), // Overhead Triceps Extension
+    S3R8('0294'), // Biceps Curl
+    S3R8('0585'), // Leg Extension
+    S3R8('0586'), // Leg Curl
+    S3R8('2224'), // Leg Press
+    S3R8('0598'), // Adductor Machine
+    S3R8('0085'), // RDL/SLDL
+    S3R8('1372'), // Standing Calf Raise
+  ]]
+]
+
+const ANTERIOR_POSTERIOR = [
+  ['anterior', 'Anterior Day', 'barbell', [
+    S3R8('1030'), // Peck Deck Fly
+    S3R8('0047'), // Incline Press
+    S3R8('0201'), // Triceps Extension
+    S3R8('0194'), // Overhead Triceps Extension
+    S3R8('1454'), // Shoulder Press Machine
+    S3R8('0334'), // Lateral Raise
+    S3R8('2224'), // Leg Press
+    S3R8('0585'), // Leg Extension
+  ]],
+  ['posterior', 'Posterior Day', 'legs', [
+    S3R8('2330'), // Lat Pulldown
+    S3R8('1350'), // Machine Row
+    S3R8('0294'), // Biceps Curl
+    S3R8('0586'), // Leg Curl
+    S3R8('1372'), // Standing Calf Raise
+    S3R8('0085'), // RDL/SLDL
+    S3R8('0598'), // Adductor Machine
+    S3R8('0274'), // Crunches
+    S3R8('0602'), // Rear Delt Fly
+  ]]
 ]
 
 // [weekday, routineKey] — weekday is a DAYN index, so 1 is Monday. Fixed weeks only: every
 // plan repeats the same seven days, which is all the weekly plan model can represent.
 const PLANS = {
   ppl: { routines: PPL, schedule: [[1, 'push'], [3, 'pull'], [5, 'legs']] },
-  'upper-lower': { routines: UPPER_LOWER, schedule: [[1, 'upper-a'], [2, 'lower-a'], [4, 'upper-b'], [5, 'lower-b']] },
-  'full-body': { routines: FULL_BODY, schedule: [[1, 'fb-a'], [3, 'fb-b'], [5, 'fb-c']] },
-  '5x5': { routines: FIVE_BY_FIVE, schedule: [[1, '5x5-a'], [3, '5x5-b'], [5, '5x5-c']] }
+  'upper-lower': { routines: UPPER_LOWER, schedule: [[1, 'upper'], [2, 'lower'], [4, 'upper'], [5, 'lower']] },
+  'full-body': { routines: FULL_BODY, schedule: [[1, 'fullbody'], [3, 'fullbody'], [5, 'fullbody']] },
+  'torso-limbs': { routines: TORSO_LIMBS, schedule: [[1, 'torso'], [2, 'limbs'], [4, 'torso'], [5, 'limbs']] },
+  'anterior-posterior': { routines: ANTERIOR_POSTERIOR, schedule: [[1, 'anterior'], [2, 'posterior'], [4, 'anterior'], [5, 'posterior']] },
 }
 
 const build = routines =>
@@ -140,15 +232,15 @@ export const buildStarterPlan = (id, equipment) => {
 // written for this app, not any published programme: the weeks are the numbers, the names and
 // descriptions live in t() calls in views/Programmes.jsx for the same reason as the plans'. A
 // target is keyed by exercise id (lib/programmes.js), a %1RM only on the barbell lifts.
-const BARBELL = ['0043', '0025', '0027', '0085', '0047']
+const BARBELL = ['0047', '0085']
 const pcts = (pct, rpe) => ({ rpe, t: Object.fromEntries(BARBELL.map(id => [id, { pct }])) })
 const PROGRAMMES = {
-  // Four weeks on the 5×5 routines: heavier each week, then a light one to come back fresh.
-  'strength-4': { plan: '5x5', weeks: [pcts(72.5, 7), pcts(77.5, 8), pcts(82.5, 8.5), { ...pcts(60, 6), deload: true }] },
+  // Four weeks on the PPL routines: heavier each week, then a light one to come back fresh.
+  'strength-4': { plan: 'ppl', weeks: [pcts(72.5, 7), pcts(77.5, 8), pcts(82.5, 8.5), { ...pcts(60, 6), deload: true }] },
   // Six weeks of upper/lower by effort only: the policy keeps the weights, the RPE climbs.
   'hypertrophy-6': { plan: 'upper-lower', weeks: [{ rpe: 7 }, { rpe: 7.5 }, { rpe: 8 }, { rpe: 8.5 }, { rpe: 9 }, { rpe: 6, deload: true }] },
-  // Twelve weeks of plain linear progression on the 5×5 routines, a deload every fourth week.
-  'linear-12': { plan: '5x5', weeks: Array.from({ length: 12 }, (_, i) => ((i + 1) % 4 === 0 ? { deload: true } : {})) },
+  // Twelve weeks of linear progression on full-body routines, a deload every fourth week.
+  'linear-12': { plan: 'full-body', weeks: Array.from({ length: 12 }, (_, i) => ((i + 1) % 4 === 0 ? { deload: true } : {})) },
 }
 
 /** [{ id, weeks, days }] for the chooser. */

@@ -10,29 +10,43 @@ import {
   DEFAULT_NUTRITION_GOALS,
   MEAL_TYPES,
   addMealEntry,
+  addWater,
   copyDayEntries,
   copyMealEntries,
   customFoodsOf,
   dayTotals,
   dietConsistencyScore,
+  entryTotalGrams,
+  formatEntryServing,
   hasNutritionData,
   kcalFromMacros,
+  logMealTemplate,
   macroBreakdown,
+  mealTemplatesOf,
   mealTotals,
   nutritionDay,
   nutritionGoalsOf,
   nutritionHistoryWindow,
+  parseGramsFromServing,
   recentFoodsFromLogs,
   removeCustomFood,
   removeMealEntry,
+  removeMealTemplate,
   restoreCustomFood,
+  setDayWellness,
+  wellnessOfDay,
   restoreMealEntry,
+  scaleFoodGrams,
   scaleFoodMacros,
   setNutritionGoals,
   shiftISO,
+  smartGramPresets,
   sortedCustomFoods,
+  suggestMealForTime,
   updateMealEntry,
   upsertCustomFood,
+  upsertMealTemplate,
+  waterOfDay,
 } from './nutrition.js'
 
 const clone = v => JSON.parse(JSON.stringify(v))
@@ -221,6 +235,103 @@ describe('lib/nutrition pure domain helpers', () => {
     expect(customFoodsOf(s).map(f => f.id)).toEqual([plain.id])
     restoreCustomFood(s, removed, 0)
     expect(customFoodsOf(s).map(f => f.id)).toEqual([fav.id, plain.id])
+  })
+
+  it('preserves barcode, brand, gramsPerServing, and per100g metadata on custom foods', () => {
+    const s = {}
+    const saved = upsertCustomFood(s, {
+      name: 'Protein Bar',
+      brand: 'OpenBar',
+      barcode: '8690001234567',
+      serving: '1 bar (60 g)',
+      gramsPerServing: 60,
+      per100g: { kcal: 350, protein: 33.3, carbs: 35, fat: 8.3 },
+      kcal: 210,
+      protein: 20,
+      carbs: 21,
+      fat: 5,
+      fav: false,
+    }, 100)
+
+    expect(saved).toMatchObject({
+      barcode: '8690001234567',
+      brand: 'OpenBar',
+      gramsPerServing: 60,
+      per100g: { kcal: 350, protein: 33.3, carbs: 35, fat: 8.3 },
+    })
+
+    // Updating fav preserves metadata fields
+    const updated = upsertCustomFood(s, { id: saved.id, fav: true }, 200)
+    expect(updated).toMatchObject({
+      id: saved.id,
+      fav: true,
+      barcode: '8690001234567',
+      brand: 'OpenBar',
+      gramsPerServing: 60,
+      per100g: { kcal: 350, protein: 33.3, carbs: 35, fat: 8.3 },
+    })
+  })
+
+  it('computes clean gram servings without × multiplication, scales by grams, and tracks hydration & templates', () => {
+    expect(parseGramsFromServing('1 avuç (80 g)')).toBe(80)
+    expect(parseGramsFromServing('150 g')).toBe(150)
+    expect(parseGramsFromServing('2 pcs', null)).toBeNull()
+
+    expect(entryTotalGrams({ serving: '150 g', qty: 0.5 })).toBe(75)
+    expect(formatEntryServing({ serving: '150 g', qty: 0.5 })).toBe('75 g')
+
+    const scaled = scaleFoodGrams({ per100g: { kcal: 200, protein: 20, carbs: 10, fat: 8 } }, 75)
+    expect(scaled).toMatchObject({ grams: 75, serving: '75 g', qty: 1, kcal: 150, protein: 15, carbs: 7.5, fat: 6 })
+
+    expect(smartGramPresets({ category: 'oil' })).toEqual([5, 10, 15, 30])
+    expect(smartGramPresets({ category: 'meat', gramsPerServing: 150 })).toEqual([50, 100, 150, 200])
+
+    expect(suggestMealForTime(new Date('2026-12-15T08:30:00'))).toBe('breakfast')
+    expect(suggestMealForTime(new Date('2026-12-15T13:00:00'))).toBe('lunch')
+    expect(suggestMealForTime(new Date('2026-12-15T18:30:00'))).toBe('dinner')
+    expect(suggestMealForTime(new Date('2026-12-15T22:30:00'))).toBe('snacks')
+
+    const s = {}
+    expect(addWater(s, '2026-12-15', 250, 100)).toBe(250)
+    expect(addWater(s, '2026-12-15', 500, 200)).toBe(750)
+    expect(waterOfDay(s, '2026-12-15')).toBe(750)
+    expect(hasNutritionData(s)).toBe(true)
+
+    const tpl = upsertMealTemplate(s, {
+      id: 'tpl-1',
+      name: 'Post-Workout',
+      items: [
+        { name: 'Whey', serving: '30 g', kcal: 120, protein: 24, carbs: 2, fat: 1 },
+        { name: 'Banana', serving: '120 g', kcal: 107, protein: 1.3, carbs: 27.6, fat: 0.4 },
+      ],
+    }, 300)
+    expect(mealTemplatesOf(s)).toHaveLength(1)
+    const logged = logMealTemplate(s, '2026-12-15', 'snacks', tpl, 400)
+    expect(logged).toHaveLength(2)
+    expect(waterOfDay(s, '2026-12-15')).toBe(750)
+    expect(removeMealTemplate(s, 'tpl-1')?.id).toBe('tpl-1')
+    expect(mealTemplatesOf(s)).toHaveLength(0)
+
+    // Wellness (sleep, steps, active minutes, energy)
+    expect(wellnessOfDay({}, '2026-12-15')).toEqual({
+      sleepHours: null,
+      sleepQuality: null,
+      steps: null,
+      activeMin: null,
+      energy: null,
+    })
+    expect(nutritionDay({}, '2026-12-15')).toEqual({
+      meals: { breakfast: [], lunch: [], dinner: [], snacks: [] },
+      _ts: 0,
+    })
+
+    const ws = {}
+    const wSaved = setDayWellness(ws, '2026-12-15', { sleepHours: 30, steps: 9200, activeMin: 45, energy: 4 }, 500)
+    expect(wSaved).toEqual({ sleepHours: 24, steps: 9200, activeMin: 45, energy: 4 })
+    expect(hasNutritionData(ws)).toBe(true)
+    setDayWellness(ws, '2026-12-15', { sleepHours: 0, steps: 0, activeMin: 0, energy: 0 }, 600)
+    expect(wellnessOfDay(ws, '2026-12-15').steps).toBeNull()
+    expect(hasNutritionData(ws)).toBe(false)
   })
 })
 

@@ -1,10 +1,13 @@
 import { useState } from 'react'
 import { fmtNum } from '../lib/format.js'
 import { t } from '../lib/i18n.js'
+import { foldTurkish } from '../lib/foods-catalogue.js'
 import {
   cleanKcal,
   cleanMacro,
   kcalFromMacros,
+  parseGramsFromServing,
+  per100gOfFood,
   removeCustomFood,
   restoreCustomFood,
   sortedCustomFoods,
@@ -38,6 +41,7 @@ export default function NutritionCustomFoodsSheet() {
 
   const [name, setName] = useState('')
   const [serving, setServing] = useState('')
+  const [barcode, setBarcode] = useState('')
   const [kcal, setKcal] = useState(0)
   const [protein, setProtein] = useState(0)
   const [carbs, setCarbs] = useState(0)
@@ -46,7 +50,8 @@ export default function NutritionCustomFoodsSheet() {
 
   const startEdit = item => {
     setName(item?.name || '')
-    setServing(item?.serving || '')
+    setServing(item?.serving || '100 g')
+    setBarcode(item?.barcode || '')
     setKcal(item?.kcal ?? 0)
     setProtein(item?.protein ?? 0)
     setCarbs(item?.carbs ?? 0)
@@ -67,15 +72,30 @@ export default function NutritionCustomFoodsSheet() {
 
     const commit = () => {
       if (!canSave) return
+      const trimmedServing = serving.trim()
+      const gps = parseGramsFromServing(trimmedServing, 100)
+      const cKcal = cleanKcal(kcal)
+      const cProt = cleanMacro(protein)
+      const cCarb = cleanMacro(carbs)
+      const cFat = cleanMacro(fat)
       useStore.getState().update(s => {
         upsertCustomFood(s, {
           ...(editing.id ? { id: editing.id } : {}),
           name: name.trim(),
-          serving: serving.trim(),
-          kcal: cleanKcal(kcal),
-          protein: cleanMacro(protein),
-          carbs: cleanMacro(carbs),
-          fat: cleanMacro(fat),
+          serving: trimmedServing || '100 g',
+          gramsPerServing: gps,
+          per100g: per100gOfFood({
+            kcal: cKcal,
+            protein: cProt,
+            carbs: cCarb,
+            fat: cFat,
+            gramsPerServing: gps,
+          }),
+          ...(barcode.trim() ? { barcode: barcode.trim() } : {}),
+          kcal: cKcal,
+          protein: cProt,
+          carbs: cCarb,
+          fat: cFat,
           fav,
         })
       })
@@ -104,8 +124,17 @@ export default function NutritionCustomFoodsSheet() {
         <TextField
           value={serving}
           onChange={e => setServing(e.target.value)}
-          placeholder={t('e.g. 100 g, 1 scoop')}
+          placeholder={t('e.g. 100 g')}
           aria-label={t('Serving size')}
+        />
+
+        <label className="sect-t nutr-mt">{t('Barcode (optional)')}</label>
+        <TextField
+          value={barcode}
+          onChange={e => setBarcode(e.target.value)}
+          inputMode="numeric"
+          placeholder={t('e.g. 8690000000000')}
+          aria-label={t('Barcode (optional)')}
         />
 
         <div className="nutr-form-grid nutr-mt">
@@ -162,9 +191,9 @@ export default function NutritionCustomFoodsSheet() {
     )
   }
 
-  const q = query.trim().toLowerCase()
+  const q = foldTurkish(query.trim())
   const visible = q
-    ? foods.filter(f => f.name.toLowerCase().includes(q) || f.serving.toLowerCase().includes(q))
+    ? foods.filter(f => foldTurkish(f.name).includes(q) || foldTurkish(f.serving).includes(q))
     : foods
 
   return (

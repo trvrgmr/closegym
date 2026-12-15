@@ -16,12 +16,13 @@ import { wrappedCards, layoutWrappedCard, drawWrappedCard } from '../lib/wrapped
 import { cardPalette } from '../lib/card-draw.js'
 import { makeCanvas, toPng, currentAccent, isRtl } from '../lib/share-image.js'
 import { viewAspect, CARD_FONT } from '../lib/workout-card.js'
-import { reducedMotion } from '../lib/seasonal.js'
 import { t, useLang, dateLocale } from '../lib/i18n.js'
 import Icon from './Icon.jsx'
 import BodyMap from './BodyMap.jsx'
 import ShareCardSheet from './ShareCard.jsx'
 import './Wrapped.css'
+
+const reducedMotion = () => typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
 
 /** A card's picture: the card laid out on a 9:16 or 1:1 canvas, PNG. */
 export async function wrappedCardImage(card, { format, style, year, body }) {

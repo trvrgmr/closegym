@@ -11,7 +11,30 @@ import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import Icon from './Icon.jsx'
 import { StackBar } from './StatBars.jsx'
-import { Button, Stepper } from './ui.jsx'
+import { Button, NumberField, Stepper } from './ui.jsx'
+
+const PHASE_PRESETS = [
+  { key: 'cut', label: () => t('Cut'), kcalPerKg: 26 },
+  { key: 'maintain', label: () => t('Maintain'), kcalPerKg: 31 },
+  { key: 'bulk', label: () => t('Lean bulk'), kcalPerKg: 35 },
+]
+
+const PROTEIN_FACTORS = [1.6, 1.8, 2.0, 2.2]
+
+const SPLIT_PRESETS = [
+  { key: 'balanced', label: () => t('Balanced (30/40/30)'), p: 0.30, c: 0.40, f: 0.30 },
+  { key: 'high_protein', label: () => t('High protein (35/40/25)'), p: 0.35, c: 0.40, f: 0.25 },
+  { key: 'low_carb', label: () => t('Low carb (35/20/45)'), p: 0.35, c: 0.20, f: 0.45 },
+]
+
+function latestBodyweightKg(S) {
+  const list = Array.isArray(S?.bodyweight) ? S.bodyweight : []
+  const last = list.length ? list[list.length - 1] : null
+  const rawW = Number(last?.w)
+  if (!Number.isFinite(rawW) || rawW <= 0) return 75
+  const kg = S?.unit === 'lb' ? rawW / 2.20462 : rawW
+  return Math.round(kg * 10) / 10
+}
 
 export default function NutritionGoalsSheet({ close }) {
   const S = useStore(s => s.S)
@@ -21,6 +44,8 @@ export default function NutritionGoalsSheet({ close }) {
   const [protein, setProtein] = useState(initial.protein)
   const [carbs, setCarbs] = useState(initial.carbs)
   const [fat, setFat] = useState(initial.fat)
+  const [bwKg, setBwKg] = useState(() => latestBodyweightKg(S))
+  const [protFactor, setProtFactor] = useState(2.0)
 
   const bd = macroBreakdown(protein, carbs, fat)
   const cleanTargetKcal = Math.max(1, Math.round(Number(kcal) || DEFAULT_NUTRITION_GOALS.kcal))
@@ -31,6 +56,26 @@ export default function NutritionGoalsSheet({ close }) {
     setProtein(DEFAULT_NUTRITION_GOALS.protein)
     setCarbs(DEFAULT_NUTRITION_GOALS.carbs)
     setFat(DEFAULT_NUTRITION_GOALS.fat)
+  }
+
+  const applyPhasePreset = kcalPerKg => {
+    const bw = Math.max(35, Math.min(250, Number(bwKg) || 75))
+    const nextKcal = Math.round((bw * kcalPerKg) / 10) * 10
+    const nextProt = Math.round(bw * protFactor)
+    const nextFat = Math.max(Math.round(bw * 0.7), Math.round((nextKcal * 0.25) / 9))
+    const remKcal = Math.max(80, nextKcal - nextProt * 4 - nextFat * 9)
+    const nextCarbs = Math.round(remKcal / 4)
+    setKcal(nextKcal)
+    setProtein(nextProt)
+    setFat(nextFat)
+    setCarbs(nextCarbs)
+  }
+
+  const applySplitPreset = sp => {
+    const target = Math.max(500, cleanTargetKcal)
+    setProtein(Math.max(10, Math.round((target * sp.p) / 4)))
+    setCarbs(Math.max(10, Math.round((target * sp.c) / 4)))
+    setFat(Math.max(10, Math.round((target * sp.f) / 9)))
   }
 
   const commit = () => {
@@ -79,7 +124,65 @@ export default function NutritionGoalsSheet({ close }) {
         </Button>
       </div>
 
-      <div className="sect-b nutr-goals-list">
+      <div className="nutr-presets-card" data-goal-presets>
+        <div className="nutr-presets-top">
+          <span className="sect-t" style={{ margin: 0 }}>{t('Quick presets')}</span>
+          <div className="nutr-bw-inline">
+            <label className="nutr-num-lbl" htmlFor="nutr-bw-kg">{t('Bodyweight (kg)')}</label>
+            <NumberField
+              id="nutr-bw-kg"
+              value={bwKg}
+              decimal
+              onChange={v => setBwKg(v ?? 75)}
+              aria-label={t('Bodyweight (kg)')}
+            />
+          </div>
+        </div>
+
+        <div className="nutr-preset-chips" role="group" aria-label={t('Goal phase')}>
+          {PHASE_PRESETS.map(p => (
+            <button
+              key={p.key}
+              type="button"
+              className="nutr-chip"
+              data-phase-preset={p.key}
+              onClick={() => applyPhasePreset(p.kcalPerKg)}
+            >
+              {p.label()}
+            </button>
+          ))}
+        </div>
+
+        <div className="nutr-preset-chips" role="group" aria-label={t('Protein target')}>
+          {PROTEIN_FACTORS.map(f => (
+            <button
+              key={f}
+              type="button"
+              className={'nutr-chip' + (protFactor === f ? ' on' : '')}
+              aria-pressed={protFactor === f}
+              onClick={() => setProtFactor(f)}
+            >
+              {fmtNum(f)} g/kg
+            </button>
+          ))}
+        </div>
+
+        <div className="nutr-preset-chips" role="group" aria-label={t('Macro split presets')}>
+          {SPLIT_PRESETS.map(sp => (
+            <button
+              key={sp.key}
+              type="button"
+              className="nutr-chip"
+              data-split-preset={sp.key}
+              onClick={() => applySplitPreset(sp)}
+            >
+              {sp.label()}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="sect-b nutr-goals-list nutr-mt">
         <div className="nutr-goal-row" data-goal-field="kcal">
           <div className="nutr-goal-m">
             <span className="nutr-goal-t">{t('Calories')}</span>

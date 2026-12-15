@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUILTIN_FOODS, searchBuiltinFoods } from './foods-catalogue.js'
+import { BUILTIN_FOODS, FOOD_CATEGORIES, foldTurkish, searchBuiltinFoods } from './foods-catalogue.js'
 
 describe('foods-catalogue: built-in food library', () => {
   it('contains at least 100 curated items with valid nutritional schema', () => {
@@ -99,5 +99,24 @@ describe('foods-catalogue: built-in food library', () => {
   it('respects the limit argument', () => {
     const hits = searchBuiltinFoods('a', 'tr', 3)
     expect(hits.length).toBeLessThanOrEqual(3)
+  })
+
+  it('contains 300+ items with standardized categories and supports foldTurkish, category filter, and frequency boost', () => {
+    expect(BUILTIN_FOODS.length).toBeGreaterThanOrEqual(300)
+    const allowed = new Set(FOOD_CATEGORIES.filter(c => c !== 'all'))
+    for (const f of BUILTIN_FOODS) {
+      expect(allowed.has(f.category)).toBe(true)
+    }
+
+    expect(foldTurkish('İĞÜŞÖÇığüşöç')).toBe('igusocigusoc')
+
+    const fishHits = searchBuiltinFoods('', 'tr', 50, { category: 'fish' })
+    expect(fishHits.length).toBeGreaterThanOrEqual(8)
+    expect(fishHits.every(f => f.category === 'fish')).toBe(true)
+
+    const boosted = searchBuiltinFoods('tavuk', 'tr', 10, {
+      freqMap: new Map([['cat:tavuk-sote', 10]]),
+    })
+    expect(boosted[0].id).toBe('cat:tavuk-sote')
   })
 })

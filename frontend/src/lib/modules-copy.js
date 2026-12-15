@@ -8,16 +8,11 @@ export const moduleCopy = () => ({
   effort: [t('Effort'), t('Rate each set in RIR or RPE, and see in Stats how hard you really push.')],
   plates: [t('Plates and warm-ups'), t('The plates to load under every set, and warm-ups that build themselves.')],
   strength: [t('Strength levels'), t('Beginner to Elite for your main lifts, measured against your body weight.')],
-  videos: [t('Form videos'), t('Film a set and watch it back right under the row.')],
   watch: [t('Watch'), t('Log sets from your wrist on an Apple Watch, Wear OS or Zepp watch.')],
-  checkin: [t('Gym check-in'), t('Your membership codes on Home, and NFC stickers that start a workout.')],
-  body: [t('Body'), t('Weigh-ins, measurements, progress photos and your weight goal.')],
+  body: [t('Body'), t('Weigh-ins, measurements and your weight goal.')],
   health: [t('Health'), t('Apple Health or Health Connect, heart rate and recovery tips.')],
   nutrition: [t('Nutrition'), t('Calorie and macro tracking, daily food logs and diet consistency.')],
-  motivation: [t('Motivation'), t('Streaks, challenges, badges, recaps and your year in openGym.')],
-  coach: [t('AI Coach'), t('Reviews your training and suggests changes. You still say yes or no.')],
   integrations: [t('Integrations'), t('Webhooks for Home Assistant and friends, and the MCP server.')],
-  seasonal: [t('Seasonal themes'), t('Halloween, Christmas and the advent calendar. Spooky, festive, optional.')],
 })
 
 export const groupCopy = () => ({
@@ -28,6 +23,6 @@ export const groupCopy = () => ({
 
 export const presetCopy = () => ({
   training: [t('Just training'), t('Log, plan, progress. Nothing else on the screen.')],
-  body: [t('Training and body'), t('Plus weigh-ins, measurements, photos and your health apps.')],
-  all: [t('Everything'), t('Streaks, the Coach, themes, the lot.')],
+  body: [t('Training and body'), t('Plus weigh-ins, measurements and your health apps.')],
+  all: [t('Everything'), t('Nutrition, integrations and all tools.')],
 })

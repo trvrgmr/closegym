@@ -28,26 +28,16 @@ export const MODULES = [
     desc: 'The plates to load under every set, and warm-ups that build themselves.' },
   { id: 'strength', group: 'training', icon: 'medal', tint: 'var(--yellow)', title: 'Strength levels',
     desc: 'Beginner to Elite for your main lifts, measured against your body weight.' },
-  { id: 'videos', group: 'training', icon: 'camera', tint: 'var(--teal)', title: 'Form videos',
-    desc: 'Film a set and watch it back right under the row.' },
   { id: 'watch', group: 'training', icon: 'watch', tint: 'var(--grey)', title: 'Watch',
     desc: 'Log sets from your wrist on an Apple Watch, Wear OS or Zepp watch.' },
-  { id: 'checkin', group: 'training', icon: 'qr', tint: 'var(--blue)', title: 'Gym check-in',
-    desc: 'Your membership codes on Home, and NFC stickers that start a workout.' },
   { id: 'body', group: 'body', icon: 'scale', tint: 'var(--teal)', title: 'Body',
-    desc: 'Weigh-ins, measurements, progress photos and your weight goal.' },
+    desc: 'Weigh-ins, measurements and your weight goal.' },
   { id: 'health', group: 'body', icon: 'heart', tint: 'var(--red)', title: 'Health',
     desc: 'Apple Health or Health Connect, heart rate and recovery tips.' },
   { id: 'nutrition', group: 'body', icon: 'nutrition', tint: 'var(--green)', title: 'Nutrition',
     desc: 'Calorie and macro tracking, daily food logs and diet consistency.' },
-  { id: 'motivation', group: 'extras', icon: 'flame', tint: 'var(--orange)', title: 'Motivation',
-    desc: 'Streaks, challenges, badges, recaps and your year in openGym.' },
-  { id: 'coach', group: 'extras', icon: 'sparkles', tint: 'var(--green)', title: 'AI Coach',
-    desc: 'Reviews your training and suggests changes. You still say yes or no.' },
   { id: 'integrations', group: 'extras', icon: 'webhook', tint: 'var(--indigo)', title: 'Integrations',
     desc: 'Webhooks for Home Assistant and friends, and the MCP server.' },
-  { id: 'seasonal', group: 'extras', icon: 'pumpkin', tint: 'var(--orange)', title: 'Seasonal themes',
-    desc: 'Halloween, Christmas and the advent calendar. Spooky, festive, optional.' },
 ]
 export const MODULE_IDS = MODULES.map(m => m.id)
 export const MODULE = Object.fromEntries(MODULES.map(m => [m.id, m]))
@@ -62,8 +52,8 @@ export const GROUPS = [
 const TRAINING = ['effort', 'plates', 'watch']
 export const PRESETS = [
   { id: 'training', title: 'Just training', desc: 'Log, plan, progress. Nothing else on the screen.', on: TRAINING },
-  { id: 'body', title: 'Training and body', desc: 'Plus weigh-ins, measurements, photos and your health apps.', on: [...TRAINING, 'strength', 'body', 'health'] },
-  { id: 'all', title: 'Everything', desc: 'Streaks, the Coach, themes, the lot.', on: MODULE_IDS },
+  { id: 'body', title: 'Training and body', desc: 'Plus weigh-ins, measurements and your health apps.', on: [...TRAINING, 'strength', 'body', 'health'] },
+  { id: 'all', title: 'Everything', desc: 'Nutrition, integrations and all tools.', on: MODULE_IDS },
 ]
 export const PRESET = Object.fromEntries(PRESETS.map(p => [p.id, p]))
 

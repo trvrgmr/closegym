@@ -1,31 +1,41 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { fmtNum } from '../lib/format.js'
-import { t } from '../lib/i18n.js'
+import { getLang, t } from '../lib/i18n.js'
+import { FOOD_CATEGORIES, foldTurkish, searchBuiltinFoods } from '../lib/foods-catalogue.js'
 import {
   MEAL_TYPES,
   addMealEntry,
   cleanKcal,
   cleanMacro,
+  dayTotals,
+  entryTotalGrams,
+  foodFrequencyMap,
+  formatEntryServing,
+  frequentFoodsForMeal,
   kcalFromMacros,
+  mealTemplatesOf,
   nutritionDay,
+  nutritionGoalsOf,
+  parseGramsFromServing,
+  per100gOfFood,
   recentFoodsFromLogs,
   removeMealEntry,
+  removeMealTemplate,
   restoreMealEntry,
-  scaleFoodMacros,
+  scaleFoodGrams,
+  smartGramPresets,
   sortedCustomFoods,
   updateMealEntry,
   upsertCustomFood,
+  logMealTemplate,
 } from '../lib/nutrition.js'
 import { cacheFoodItem, lookupBarcode, searchExternalFoods } from '../lib/food-lookup.js'
+import { parseMealText } from '../lib/nutrition-text-parser.js'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import CameraScan from './CameraScan.jsx'
 import Icon from './Icon.jsx'
-import NutritionCustomFoodsSheet from './NutritionCustomFoodsSheet.jsx'
-import { Button, NumberField, Row, SearchField, Segmented, Stepper, Switch, TextField } from './ui.jsx'
-
-const MULTIPLIER_PRESETS = [0.5, 1, 1.5, 2]
-const GRAM_PRESETS = [50, 100, 150, 200]
+import { Button, NumberField, Row, SearchField, Segmented, Switch, TextField } from './ui.jsx'
 
 export function mealLabelOf(key) {
   if (key === 'breakfast') return t('Breakfast')
@@ -34,12 +44,59 @@ export function mealLabelOf(key) {
   return t('Snacks')
 }
 
+function mealIconOf(key) {
+  if (key === 'breakfast') return 'sunrise'
+  if (key === 'lunch') return 'sun'
+  if (key === 'dinner') return 'moon'
+  return 'nutrition'
+}
+
+function mealTintOf(key) {
+  if (key === 'breakfast') return 'var(--orange)'
+  if (key === 'lunch') return 'var(--blue)'
+  if (key === 'dinner') return 'var(--indigo)'
+  return 'var(--green)'
+}
+
 export function sourceBadgeOf(source) {
   if (source === 'diyetkolik') return t('Diyetkolik')
   if (source === 'usda') return t('USDA')
   if (source === 'builtin') return t('Built-in')
   if (source === 'openfoodfacts') return t('Open Food Facts')
+  if (source === 'wger') return 'Wger'
   return null
+}
+
+function categoryLabelOf(cat) {
+  const labels = {
+    all: t('All'),
+    meat: t('Meat & Poultry'),
+    fish: t('Seafood'),
+    dairy: t('Dairy & Eggs'),
+    grain: t('Grains & Bread'),
+    legume: t('Legumes'),
+    vegetable: t('Vegetables'),
+    fruit: t('Fruits'),
+    nut: t('Nuts & Seeds'),
+    oil: t('Oils & Fats'),
+    dish: t('Meals & Dishes'),
+    supplement: t('Supplements'),
+    beverage: t('Beverages'),
+    other: t('Other'),
+  }
+  return labels[cat] || cat
+}
+
+function defaultGramsOf(food) {
+  if (Number(food?.gramsPerServing) > 0) return Math.round(Number(food.gramsPerServing))
+  return parseGramsFromServing(food?.serving, 100)
+}
+
+function displayGramsLabel(food) {
+  const g = parseGramsFromServing(food?.serving, null)
+  if (g != null && g > 0) return `${fmtNum(g)} g`
+  if (Number(food?.gramsPerServing) > 0) return `${fmtNum(Math.round(Number(food.gramsPerServing)))} g`
+  return food?.serving || ''
 }
 
 export function deleteMealEntryWithUndo(dateISO, mealKey, entry) {
@@ -63,26 +120,84 @@ export function deleteMealEntryWithUndo(dateISO, mealKey, entry) {
 
 export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast', entry = null, close }) {
   const S = useStore(s => s.S)
+  const uiLang = getLang() === 'tr' ? 'tr' : 'en'
+
   const savedFoods = sortedCustomFoods(S)
   const savedKeys = new Set(savedFoods.map(f => `id:${f.id}`))
-  const savedNames = new Set(savedFoods.map(f => `${f.name.toLowerCase()}|${f.serving.toLowerCase()}`))
+  const savedNames = new Set(savedFoods.map(f => `${foldTurkish(f.name)}|${foldTurkish(f.serving)}`))
   const recentFoods = recentFoodsFromLogs(S, 15).filter(r => {
     if (r.foodId && savedKeys.has(`id:${r.foodId}`)) return false
-    return !savedNames.has(`${r.name.toLowerCase()}|${r.serving.toLowerCase()}`)
+    return !savedNames.has(`${foldTurkish(r.name)}|${foldTurkish(r.serving)}`)
   })
+  const freqMap = useMemo(() => foodFrequencyMap(S), [S.nutritionLogs])
+  const templates = mealTemplatesOf(S)
+  const dayTotalsNow = useMemo(() => dayTotals(nutritionDay(S, dateISO)), [S.nutritionLogs, dateISO])
+  const goals = nutritionGoalsOf(S)
 
   const [meal, setMeal] = useState(MEAL_TYPES.includes(initialMeal) ? initialMeal : 'breakfast')
-  // Modes: 'library' (search & browse, 1st priority), 'quick' (manual custom creation, 2nd priority), 'edit', 'scan'
+  const [mealMenuOpen, setMealMenuOpen] = useState(false)
+  const mealPickerRef = useRef(null)
+
+  // Modes: 'library' | 'ai' | 'templates' | 'quick_macros' | 'quick' (create custom food) | 'edit'
   const [mode, setMode] = useState(() => (entry ? 'edit' : 'library'))
   const [query, setQuery] = useState('')
+  const [category, setCategory] = useState('all')
+  const [sourceFilter, setSourceFilter] = useState('all')
   const [scanning, setScanning] = useState(false)
+  const [manualBarcode, setManualBarcode] = useState('')
   const [externalHits, setExternalHits] = useState([])
   const [searching, setSearching] = useState(false)
 
-  // Selected food item for compound amount & unit scaling preview
+  // Multi-add session tray
+  const [sessionAdded, setSessionAdded] = useState([])
+
+  // Selected food item for gram-only scaling preview
   const [picked, setPicked] = useState(null)
-  const [amountText, setAmountText] = useState('100')
-  const [unit, setUnit] = useState('g') // 'g' | 'serving'
+  const [gramsText, setGramsText] = useState('100')
+
+  // AI natural-language parser state
+  const [aiText, setAiText] = useState('')
+  const [aiParsing, setAiParsing] = useState(false)
+  const [aiSource, setAiSource] = useState(null)
+  const [aiItems, setAiItems] = useState([])
+
+  // Quick macro entry & Custom food creation / Edit entry state
+  const initGrams = entry ? entryTotalGrams(entry) : null
+  const base100Ref = useRef(
+    entry
+      ? per100gOfFood({
+          ...entry,
+          gramsPerServing: initGrams || 100,
+        })
+      : { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+  )
+  const [editGramsText, setEditGramsText] = useState(initGrams ? String(initGrams) : '')
+  const [name, setName] = useState(entry?.name || '')
+  const [serving, setServing] = useState(entry ? (formatEntryServing(entry) || entry.serving || '') : '100 g')
+  const [barcode, setBarcode] = useState(entry?.barcode || '')
+  const [kcal, setKcal] = useState(entry?.kcal ?? 0)
+  const [protein, setProtein] = useState(entry?.protein ?? 0)
+  const [carbs, setCarbs] = useState(entry?.carbs ?? 0)
+  const [fat, setFat] = useState(entry?.fat ?? 0)
+  const [saveCustom, setSaveCustom] = useState(false)
+
+  useEffect(() => {
+    if (!mealMenuOpen) return
+    const onPointerDown = e => {
+      if (mealPickerRef.current && !mealPickerRef.current.contains(e.target)) {
+        setMealMenuOpen(false)
+      }
+    }
+    const onKeyDown = e => {
+      if (e.key === 'Escape') setMealMenuOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [mealMenuOpen])
 
   const setupPick = food => {
     if (!food) {
@@ -90,102 +205,96 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
       return
     }
     setPicked(food)
-    const canGrams = Boolean(food.per100g || (food.gramsPerServing > 0 && food.kcal != null))
-    if (canGrams) {
-      setUnit('g')
-      const initialGrams = food.gramsPerServing || 100
-      setAmountText(String(initialGrams))
-    } else {
-      setUnit('serving')
-      setAmountText('1')
-    }
+    setGramsText(String(defaultGramsOf(food)))
   }
 
-  const handleUnitChange = newUnit => {
-    if (!picked || newUnit === unit) return
-    const rawVal = parseFloat(String(amountText).replace(',', '.'))
-    const currentVal = !isNaN(rawVal) && rawVal > 0 ? rawVal : 0
-    const gps = picked.gramsPerServing || 100
-
-    if (newUnit === 'serving') {
-      const s = currentVal > 0 ? Math.round((currentVal / gps) * 100) / 100 : 1
-      setAmountText(String(s))
-      setUnit('serving')
-    } else {
-      const g = currentVal > 0 ? Math.round(currentVal * gps) : gps
-      setAmountText(String(g))
-      setUnit('g')
-    }
-  }
-
-  // Manual Quick-add / Custom food form state
-  const initQty = entry?.qty > 0 ? entry.qty : 1
-  const baseRef = useRef({
-    kcal: entry ? (Number(entry.kcal) || 0) / initQty : 0,
-    protein: entry ? (Number(entry.protein) || 0) / initQty : 0,
-    carbs: entry ? (Number(entry.carbs) || 0) / initQty : 0,
-    fat: entry ? (Number(entry.fat) || 0) / initQty : 0,
-  })
-  const [name, setName] = useState(entry?.name || '')
-  const [serving, setServing] = useState(entry?.serving || '')
-  const [barcode, setBarcode] = useState(entry?.barcode || '')
-  const [qty, setQty] = useState(initQty)
-  const [kcal, setKcal] = useState(entry?.kcal ?? 0)
-  const [protein, setProtein] = useState(entry?.protein ?? 0)
-  const [carbs, setCarbs] = useState(entry?.carbs ?? 0)
-  const [fat, setFat] = useState(entry?.fat ?? 0)
-  const [saveCustom, setSaveCustom] = useState(false)
-
-  // Live debounced search across Diyetkolik, Open Food Facts, and Built-in staples
+  // Progressive debounced search across Built-in, Cache, Diyetkolik, OFF, Wger, USDA
   useEffect(() => {
     const q = query.trim()
     if (!q || q.length < 2) {
       setExternalHits([])
       setSearching(false)
+      setSourceFilter('all')
       return
     }
     setSearching(true)
     const ctrl = new AbortController()
     const timer = setTimeout(async () => {
       try {
-        const hits = await searchExternalFoods(q, 'auto', ctrl.signal)
-        setExternalHits(hits)
+        const hits = await searchExternalFoods(q, 'auto', ctrl.signal, {
+          freqMap,
+          onProgress: partial => {
+            if (!ctrl.signal.aborted) setExternalHits(partial)
+          },
+        })
+        if (!ctrl.signal.aborted) setExternalHits(hits)
       } catch {
         // aborted or network failure
       } finally {
-        setSearching(false)
+        if (!ctrl.signal.aborted) setSearching(false)
       }
-    }, 300)
+    }, 150)
 
     return () => {
       clearTimeout(timer)
       ctrl.abort()
     }
-  }, [query])
+  }, [query, freqMap])
 
-  const openManageFoods = () => {
-    useUI.getState().openSheet(closeManage => <NutritionCustomFoodsSheet close={closeManage} />)
-  }
-
-  // ---- Edit existing meal entry ----
+  // ---- Edit existing meal entry (gram-only) ----
   if (entry) {
     const autoKcal = kcalFromMacros(protein, carbs, fat)
-    const canSaveEdit = Boolean(name.trim()) || cleanKcal(kcal) > 0 || cleanMacro(protein) > 0 || cleanMacro(carbs) > 0 || cleanMacro(fat) > 0
+    const canSaveEdit =
+      Boolean(name.trim()) ||
+      cleanKcal(kcal) > 0 ||
+      cleanMacro(protein) > 0 ||
+      cleanMacro(carbs) > 0 ||
+      cleanMacro(fat) > 0
 
-    const applyEditQty = nextQty => {
-      const q = Number.isFinite(Number(nextQty)) && Number(nextQty) > 0 ? Math.round(Number(nextQty) * 100) / 100 : 1
-      setQty(q)
-      const scaled = scaleFoodMacros(baseRef.current, q)
+    const parsedEditGrams = parseFloat(String(editGramsText).replace(',', '.'))
+    const validEditGrams = !Number.isNaN(parsedEditGrams) && parsedEditGrams > 0 ? Math.round(parsedEditGrams) : 0
+
+    const editPresets = (() => {
+      const base = [50, 100, 150, 200]
+      if (initGrams && initGrams >= 10) {
+        const half = Math.round(initGrams / 2)
+        if (half >= 5 && !base.includes(half)) {
+          return [...base, half].sort((a, b) => a - b)
+        }
+      }
+      return base
+    })()
+
+    const applyEditGrams = nextGrams => {
+      const g = Math.max(1, Math.min(5000, Math.round(Number(nextGrams) || 0)))
+      setEditGramsText(String(g))
+      const scaled = scaleFoodGrams({ per100g: base100Ref.current }, g)
+      setServing(scaled.serving)
       setKcal(scaled.kcal)
       setProtein(scaled.protein)
       setCarbs(scaled.carbs)
       setFat(scaled.fat)
     }
 
+    const onEditGramsInput = val => {
+      setEditGramsText(val)
+      const n = parseFloat(String(val).replace(',', '.'))
+      if (!Number.isNaN(n) && n > 0) {
+        const g = Math.max(1, Math.min(5000, Math.round(n)))
+        const scaled = scaleFoodGrams({ per100g: base100Ref.current }, g)
+        setServing(scaled.serving)
+        setKcal(scaled.kcal)
+        setProtein(scaled.protein)
+        setCarbs(scaled.carbs)
+        setFat(scaled.fat)
+      }
+    }
+
     const onManualField = (field, val, cleaner) => {
       const clean = cleaner(val ?? 0)
-      const divisor = qty > 0 ? qty : 1
-      baseRef.current[field] = clean / divisor
+      const refG = validEditGrams > 0 ? validEditGrams : (initGrams || 100)
+      const ratio = 100 / refG
+      base100Ref.current[field] = clean * ratio
       if (field === 'kcal') setKcal(clean)
       else if (field === 'protein') setProtein(clean)
       else if (field === 'carbs') setCarbs(clean)
@@ -194,12 +303,13 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
 
     const commitEdit = () => {
       if (!canSaveEdit) return
+      const finalServing = validEditGrams > 0 ? `${validEditGrams} g` : serving.trim()
       useStore.getState().update(s => {
         updateMealEntry(s, dateISO, initialMeal, entry.id, {
           meal,
           name: name.trim(),
-          serving: serving.trim(),
-          qty: qty > 0 ? qty : 1,
+          serving: finalServing,
+          qty: 1,
           kcal: cleanKcal(kcal),
           protein: cleanMacro(protein),
           carbs: cleanMacro(carbs),
@@ -226,22 +336,51 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           options={MEAL_TYPES.map(m => ({ value: m, label: mealLabelOf(m) }))}
         />
 
-        <label className="sect-t nutr-mt">{t('Servings')}</label>
-        <div className="nutr-mult-row">
-          <div className="nutr-mult-chips">
-            {MULTIPLIER_PRESETS.map(p => (
-              <button
-                key={p}
-                type="button"
-                className={'nutr-chip' + (qty === p ? ' on' : '')}
-                aria-pressed={qty === p}
-                onClick={() => applyEditQty(p)}
-              >
-                {fmtNum(p)}×
-              </button>
-            ))}
+        <label className="sect-t nutr-mt">{t('Grams (g)')}</label>
+        <div className="nutr-gram-row">
+          <button
+            type="button"
+            className="nutr-nudge-btn"
+            aria-label={t('Decrease grams')}
+            onClick={() => applyEditGrams((validEditGrams || initGrams || 100) - 10)}
+          >
+            −10
+          </button>
+          <div className="nutr-gram-input-wrap">
+            <input
+              type="text"
+              inputMode="decimal"
+              pattern="[0-9]*[.,]?[0-9]*"
+              aria-label={t('Grams')}
+              className="inp nutr-qty-input"
+              value={editGramsText}
+              onChange={e => onEditGramsInput(e.target.value)}
+              placeholder="100"
+            />
+            <span className="nutr-gram-unit">g</span>
           </div>
-          <Stepper value={qty} step={0.25} min={0.25} max={50} decimal onChange={applyEditQty} ariaLabel={t('Servings')} />
+          <button
+            type="button"
+            className="nutr-nudge-btn"
+            aria-label={t('Increase grams')}
+            onClick={() => applyEditGrams((validEditGrams || initGrams || 100) + 10)}
+          >
+            +10
+          </button>
+        </div>
+
+        <div className="nutr-mult-chips" style={{ marginTop: 8 }}>
+          {editPresets.map(g => (
+            <button
+              key={g}
+              type="button"
+              className={'nutr-chip' + (validEditGrams === g ? ' on' : '')}
+              aria-pressed={validEditGrams === g}
+              onClick={() => applyEditGrams(g)}
+            >
+              {g} g
+            </button>
+          ))}
         </div>
 
         <label className="sect-t nutr-mt">{t('Food name')}</label>
@@ -250,14 +389,6 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           onChange={e => setName(e.target.value)}
           placeholder={t('e.g. Chicken breast, Oats')}
           aria-label={t('Food name')}
-        />
-
-        <label className="sect-t nutr-mt">{t('Serving size')}</label>
-        <TextField
-          value={serving}
-          onChange={e => setServing(e.target.value)}
-          placeholder={t('e.g. 100 g, 1 scoop')}
-          aria-label={t('Serving size')}
         />
 
         <div className="nutr-form-grid nutr-mt">
@@ -298,18 +429,19 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
     )
   }
 
-  // ---- Barcode scanner mode ----
+  // ---- Barcode scanner + Manual barcode lookup ----
   if (scanning) {
     const handleBarcodeFound = async ({ value }) => {
+      const code = String(value || '').trim()
+      if (!code) return
       setScanning(false)
       useUI.getState().toast(t('Scanning barcode...'))
-      const match = await lookupBarcode(value, savedFoods)
+      const match = await lookupBarcode(code, savedFoods)
       if (match) {
         setupPick(match)
         setMode('library')
       } else {
-        // Pre-fill manual custom form with barcode so user can save it once
-        setBarcode(value)
+        setBarcode(code)
         setSaveCustom(true)
         setMode('quick')
         useUI.getState().toast(t('Barcode not found'))
@@ -322,148 +454,141 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           onFound={handleBarcodeFound}
           onCancel={() => setScanning(false)}
         />
+        <div className="nutr-manual-bc">
+          <TextField
+            value={manualBarcode}
+            onChange={e => setManualBarcode(e.target.value)}
+            inputMode="numeric"
+            placeholder={t('Or enter barcode number')}
+            aria-label={t('Barcode number')}
+          />
+          <Button
+            variant="tinted"
+            type="button"
+            disabled={!manualBarcode.trim()}
+            onClick={() => handleBarcodeFound({ value: manualBarcode })}
+          >
+            {t('Lookup')}
+          </Button>
+        </div>
       </div>
     )
   }
 
-  // Log item to store
-  const logFoodFinal = (food, { qty: finalQty, grams: finalGrams, kcal: finalKcal, protein: finalProt, carbs: finalCarb, fat: finalFat }) => {
+  // ---- Log item helper (always clean gram serving) ----
+  const logFoodWithGrams = (food, scaled, keepOpen = false) => {
+    const g = scaled.grams
     useStore.getState().update(s => {
-      let savedFoodId = food.id
-      const gps = food.gramsPerServing
-      const isGramMode = unit === 'g'
-      const savedServingLabel = isGramMode
-        ? (finalGrams ? `${fmtNum(finalGrams)} g` : '100 g')
-        : (food.serving || (gps ? `${gps} g` : ''))
-
-      // Auto-cache online search items to local customFoods so next time it is instant offline
-      if (food.source && food.source !== 'custom') {
-        const saved = upsertCustomFood(s, {
-          name: food.name,
-          serving: savedServingLabel,
-          barcode: food.barcode || null,
-          kcal: food.kcal ?? finalKcal,
-          protein: food.protein ?? finalProt,
-          carbs: food.carbs ?? finalCarb,
-          fat: food.fat ?? finalFat,
-          fav: false,
-        })
-        savedFoodId = saved?.id || savedFoodId
-      }
-
       addMealEntry(s, dateISO, meal, {
         name: food.name,
-        serving: savedServingLabel,
-        qty: isGramMode ? 1 : (finalQty || 1),
-        kcal: finalKcal,
-        protein: finalProt,
-        carbs: finalCarb,
-        fat: finalFat,
-        ...(savedFoodId ? { foodId: savedFoodId } : {}),
-      })
-    })
-    cacheFoodItem(food)
-    useUI.getState().toast(t('Added to {0}', mealLabelOf(meal)))
-    close?.()
-  }
-
-  const logTemplate = (food, mult = 1) => {
-    const scaled = scaleFoodMacros(food, mult)
-    logFoodFinal(food, {
-      qty: scaled.qty,
-      kcal: scaled.kcal,
-      protein: scaled.protein,
-      carbs: scaled.carbs,
-      fat: scaled.fat,
-    })
-  }
-
-  // Calculate scaled values for currently picked food
-  const canGramScale = Boolean(picked?.per100g || (picked?.gramsPerServing > 0 && picked?.kcal != null))
-  const parsedAmount = parseFloat(String(amountText).replace(',', '.'))
-  const isValidAmount = !isNaN(parsedAmount) && parsedAmount > 0
-
-  let scaledPicked = null
-  if (picked) {
-    const amount = isValidAmount ? parsedAmount : 0
-    if (unit === 'g') {
-      const g = Math.min(5000, Math.max(1, amount || (picked.gramsPerServing || 100)))
-      const ratio = g / 100
-      const per100g = picked.per100g || {
-        kcal: Math.round(((picked.kcal || 0) / (picked.gramsPerServing || 100)) * 100),
-        protein: cleanMacro(((picked.protein || 0) / (picked.gramsPerServing || 100)) * 100),
-        carbs: cleanMacro(((picked.carbs || 0) / (picked.gramsPerServing || 100)) * 100),
-        fat: cleanMacro(((picked.fat || 0) / (picked.gramsPerServing || 100)) * 100),
-      }
-      scaledPicked = {
+        serving: `${g} g`,
         qty: 1,
-        grams: Math.round(g),
-        kcal: cleanKcal(per100g.kcal * ratio),
-        protein: cleanMacro(per100g.protein * ratio),
-        carbs: cleanMacro(per100g.carbs * ratio),
-        fat: cleanMacro(per100g.fat * ratio),
-      }
-    } else {
-      const s = Math.min(1000, Math.max(0.01, amount || 1))
-      const scaled = scaleFoodMacros(picked, s)
-      const gps = picked.gramsPerServing || null
-      scaledPicked = {
-        qty: scaled.qty,
-        grams: gps ? Math.round(gps * scaled.qty) : null,
         kcal: scaled.kcal,
         protein: scaled.protein,
         carbs: scaled.carbs,
         fat: scaled.fat,
-      }
+        ...(food.id ? { foodId: food.id } : {}),
+      })
+    })
+    cacheFoodItem(food)
+    useUI.getState().toast(t('Added to {0}', mealLabelOf(meal)))
+    if (keepOpen) {
+      setSessionAdded(prev => [...prev, { name: food.name, kcal: scaled.kcal }])
+      setPicked(null)
+    } else {
+      close?.()
     }
   }
 
-  // Pin external item to customFoods for offline reuse
+  const logQuickRow = food => {
+    const scaled = scaleFoodGrams(food, defaultGramsOf(food))
+    logFoodWithGrams(food, scaled, sessionAdded.length > 0)
+  }
+
+  const parsedGrams = parseFloat(String(gramsText).replace(',', '.'))
+  const isValidGrams = !Number.isNaN(parsedGrams) && parsedGrams > 0
+  const scaledPicked = picked && isValidGrams ? scaleFoodGrams(picked, parsedGrams) : null
+
   const pinToCustomFoods = food => {
+    const defG = defaultGramsOf(food)
+    const p100 = per100gOfFood(food)
+    const scaledDef = scaleFoodGrams(food, defG)
     useStore.getState().update(s => {
+      const targetServing = `${defG} g`
+      const existing = (Array.isArray(s.customFoods) ? s.customFoods : []).find(
+        f => f && (
+          (food.barcode && f.barcode === food.barcode) ||
+          (foldTurkish(f.name) === foldTurkish(food.name) && foldTurkish(f.serving) === foldTurkish(targetServing))
+        )
+      )
       upsertCustomFood(s, {
+        ...(existing?.id ? { id: existing.id } : {}),
         name: food.name,
-        serving: food.serving || '100 g',
-        kcal: food.kcal,
-        protein: food.protein,
-        carbs: food.carbs,
-        fat: food.fat,
+        serving: targetServing,
+        ...(food.barcode ? { barcode: food.barcode } : {}),
+        ...(food.brand ? { brand: food.brand } : {}),
+        gramsPerServing: defG,
+        per100g: p100,
+        kcal: scaledDef.kcal,
+        protein: scaledDef.protein,
+        carbs: scaledDef.carbs,
+        fat: scaledDef.fat,
         fav: true,
       })
     })
     useUI.getState().toast(t('Copied to my foods'))
   }
 
-  // Commit manual quick-add / custom food creation
+  // ---- Commit custom food or quick macros ----
   const autoKcal = kcalFromMacros(protein, carbs, fat)
-  const canQuickAdd = Boolean(name.trim()) || cleanKcal(kcal) > 0 || cleanMacro(protein) > 0 || cleanMacro(carbs) > 0 || cleanMacro(fat) > 0
+  const canQuickAdd =
+    Boolean(name.trim()) ||
+    cleanKcal(kcal) > 0 ||
+    cleanMacro(protein) > 0 ||
+    cleanMacro(carbs) > 0 ||
+    cleanMacro(fat) > 0
 
-  const commitQuickAdd = () => {
+  const commitQuickAdd = (isQuickMacroOnly = false) => {
     if (!canQuickAdd) return
-    const trimmedName = name.trim()
-    const trimmedServing = serving.trim()
+    const trimmedName = name.trim() || (isQuickMacroOnly ? t('Quick entry') : '')
+    const parsedG = parseGramsFromServing(serving, null)
+    const finalServing = isQuickMacroOnly ? '' : (parsedG ? `${parsedG} g` : serving.trim())
+    const cleanC = cleanKcal(kcal)
+    const cleanP = cleanMacro(protein)
+    const cleanCb = cleanMacro(carbs)
+    const cleanF = cleanMacro(fat)
+
     useStore.getState().update(s => {
       let savedId = null
-      if (saveCustom && trimmedName) {
+      if (!isQuickMacroOnly && saveCustom && trimmedName) {
+        const gBase = parsedG || 100
         const saved = upsertCustomFood(s, {
           name: trimmedName,
-          serving: trimmedServing,
+          serving: finalServing || '100 g',
+          gramsPerServing: gBase,
+          per100g: per100gOfFood({
+            kcal: cleanC,
+            protein: cleanP,
+            carbs: cleanCb,
+            fat: cleanF,
+            gramsPerServing: gBase,
+          }),
           barcode: barcode ? barcode.trim() : null,
-          kcal: cleanKcal(kcal),
-          protein: cleanMacro(protein),
-          carbs: cleanMacro(carbs),
-          fat: cleanMacro(fat),
+          kcal: cleanC,
+          protein: cleanP,
+          carbs: cleanCb,
+          fat: cleanF,
         })
         savedId = saved?.id || null
       }
       addMealEntry(s, dateISO, meal, {
         name: trimmedName,
-        serving: trimmedServing,
+        serving: finalServing,
         qty: 1,
-        kcal: cleanKcal(kcal),
-        protein: cleanMacro(protein),
-        carbs: cleanMacro(carbs),
-        fat: cleanMacro(fat),
+        kcal: cleanC,
+        protein: cleanP,
+        carbs: cleanCb,
+        fat: cleanF,
         ...(savedId ? { foodId: savedId } : {}),
       })
     })
@@ -471,21 +596,131 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
     close?.()
   }
 
-  const q = query.trim().toLowerCase()
-  const matchSaved = f => !q || f.name.toLowerCase().includes(q) || (f.serving || '').toLowerCase().includes(q)
+  // ---- AI Text-to-food handlers ----
+  const handleAnalyzeText = async (overrideText = null) => {
+    const srcText = (overrideText != null ? overrideText : aiText).trim()
+    if (!srcText || aiParsing) return
+    setAiParsing(true)
+    try {
+      const res = await parseMealText(srcText, { customFoods: savedFoods, lang: uiLang })
+      setAiSource(res.source)
+      setAiItems(res.items.map(it => ({ ...it, checked: true })))
+    } finally {
+      setAiParsing(false)
+    }
+  }
+
+  const updateAiItemGrams = (id, rawVal) => {
+    const n = parseFloat(String(rawVal).replace(',', '.'))
+    setAiItems(prev => prev.map(it => {
+      if (it.id !== id) return it
+      if (Number.isNaN(n) || n <= 0) {
+        return { ...it, gramsText: rawVal }
+      }
+      const scaled = scaleFoodGrams({ per100g: it.per100g }, n)
+      return {
+        ...it,
+        gramsText: rawVal,
+        grams: scaled.grams,
+        serving: scaled.serving,
+        kcal: scaled.kcal,
+        protein: scaled.protein,
+        carbs: scaled.carbs,
+        fat: scaled.fat,
+      }
+    }))
+  }
+
+  const toggleAiItem = id => {
+    setAiItems(prev => prev.map(it => (it.id === id ? { ...it, checked: !it.checked } : it)))
+  }
+
+  const commitAiItems = () => {
+    const chosen = aiItems.filter(it => it.checked && (it.name || it.kcal > 0))
+    if (!chosen.length) return
+    useStore.getState().update(s => {
+      chosen.forEach((it, idx) => {
+        addMealEntry(s, dateISO, meal, {
+          name: it.name,
+          serving: `${it.grams} g`,
+          qty: 1,
+          kcal: it.kcal,
+          protein: it.protein,
+          carbs: it.carbs,
+          fat: it.fat,
+          ...(it.foodId ? { foodId: it.foodId } : {}),
+        }, Date.now() + idx)
+      })
+    })
+    useUI.getState().toast(t('Added {0} items to {1}', fmtNum(chosen.length), mealLabelOf(meal)))
+    close?.()
+  }
+
+  // ---- Template actions ----
+  const handleLogTemplate = tpl => {
+    let added = []
+    useStore.getState().update(s => {
+      added = logMealTemplate(s, dateISO, meal, tpl)
+    })
+    if (!added.length) return
+    const ids = added.map(e => e.id)
+    useUI.getState().toast(t('Added to {0}', mealLabelOf(meal)), {
+      action: t('Undo'),
+      onAction: () => {
+        useStore.getState().update(s => {
+          for (const id of ids) removeMealEntry(s, dateISO, meal, id)
+        })
+      },
+    })
+    close?.()
+  }
+
+  const handleDeleteTemplate = tplId => {
+    useStore.getState().update(s => {
+      removeMealTemplate(s, tplId)
+    })
+    useUI.getState().toast(t('Template deleted'))
+  }
+
+  // ---- Filtering for Library mode ----
+  const qNorm = foldTurkish(query.trim())
+  const matchSaved = f => !qNorm || foldTurkish(f.name).includes(qNorm) || foldTurkish(f.serving).includes(qNorm)
   const filteredSaved = savedFoods.filter(matchSaved)
   const filteredRecent = recentFoods.filter(matchSaved)
+  const mealFrequents = !qNorm && category === 'all' ? frequentFoodsForMeal(S, meal, 5) : []
+  const categoryItems = !qNorm && category !== 'all'
+    ? searchBuiltinFoods('', uiLang, 24, { category, freqMap }).map(h => ({
+        ...h,
+        source: 'builtin',
+        ...scaleFoodGrams(h, defaultGramsOf(h)),
+      }))
+    : []
+
+  const availableSources = useMemo(() => {
+    const s = new Set()
+    for (const h of externalHits) {
+      if (h.source) s.add(h.source)
+    }
+    return ['all', ...s]
+  }, [externalHits])
+
+  const visibleExternalHits = sourceFilter === 'all'
+    ? externalHits
+    : externalHits.filter(h => h.source === sourceFilter)
 
   const renderFoodCandidate = (food, key, sourceTag = null) => {
     const isSelected = picked && ((food.id && picked.id === food.id) || (!food.id && picked.name === food.name && picked.serving === food.serving))
     const macroLine = t('P {0}g · C {1}g · F {2}g', fmtNum(food.protein), fmtNum(food.carbs), fmtNum(food.fat))
-    const sub = food.serving
-      ? `${food.serving} · ${t('{0} kcal', fmtNum(food.kcal))} · ${macroLine}`
-      : `${t('{0} kcal', fmtNum(food.kcal))} · ${macroLine}`
+    const gramLbl = displayGramsLabel(food)
+    const subParts = [gramLbl, t('{0} kcal', fmtNum(food.kcal)), macroLine].filter(Boolean)
+    const sub = subParts.join(' · ')
     const badge = sourceBadgeOf(food.source || sourceTag)
 
     return (
       <div key={key} className={'nutr-food-row' + (isSelected ? ' sel' : '')}>
+        {food.image && (
+          <img src={food.image} alt="" className="nutr-food-thumb" loading="lazy" />
+        )}
         <button
           type="button"
           className="nutr-food-main"
@@ -496,13 +731,14 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
             <span>{food.name}</span>
             {badge && <span className="nutr-source-badge">{badge}</span>}
           </span>
+          {food.brand && <span className="nutr-food-brand">{food.brand}</span>}
           <span className="nutr-item-s">{sub}</span>
         </button>
         <button
           type="button"
           className="iconbtn nutr-quick-plus"
           aria-label={t('Add {0}', food.name)}
-          onClick={() => logTemplate(food, 1)}
+          onClick={() => logQuickRow(food)}
         >
           <Icon name="plus" />
         </button>
@@ -510,18 +746,64 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
     )
   }
 
+  const sessionTotalKcal = sessionAdded.reduce((s, x) => s + (x.kcal || 0), 0)
+  const stepNudge = picked && defaultGramsOf(picked) <= 25 ? 5 : 10
+  const previewPicked = picked ? (scaledPicked || scaleFoodGrams(picked, defaultGramsOf(picked))) : null
+  const afterAddKcal = previewPicked ? dayTotalsNow.kcal + previewPicked.kcal : dayTotalsNow.kcal
+  const afterAddOver = goals.kcal > 0 && afterAddKcal > goals.kcal
+
+  const aiChecked = aiItems.filter(it => it.checked)
+  const aiTotalKcal = aiChecked.reduce((s, it) => s + (it.kcal || 0), 0)
+
   return (
     <div className="nutr-sheet">
       <div className="nutr-sheet-top">
-        <h3>{t('Add to {0}', mealLabelOf(meal))}</h3>
+        <div className="nutr-meal-picker" ref={mealPickerRef}>
+          <button
+            type="button"
+            className="nutr-meal-trigger"
+            aria-haspopup="listbox"
+            aria-expanded={mealMenuOpen}
+            aria-label={t('Meal')}
+            onClick={() => setMealMenuOpen(o => !o)}
+          >
+            <h3>{t('Add to {0}', mealLabelOf(meal))}</h3>
+            <Icon name="chevronDown" className={'nutr-meal-chev' + (mealMenuOpen ? ' open' : '')} />
+          </button>
+          {mealMenuOpen && (
+            <div className="nutr-meal-menu" role="listbox" aria-label={t('Meal')}>
+              {MEAL_TYPES.map(m => (
+                <button
+                  key={m}
+                  type="button"
+                  role="option"
+                  aria-selected={m === meal}
+                  className={'nutr-meal-opt' + (m === meal ? ' on' : '')}
+                  data-meal-option={m}
+                  onClick={() => {
+                    setMeal(m)
+                    setMealMenuOpen(false)
+                  }}
+                >
+                  <span className="nutr-meal-opt-ic" style={{ color: mealTintOf(m) }}>
+                    <Icon name={mealIconOf(m)} />
+                  </span>
+                  <span className="nutr-meal-opt-lbl">{mealLabelOf(m)}</span>
+                  {m === meal && <Icon name="check" className="nutr-meal-chk" />}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <div className="row gap-2">
-          {mode === 'library' && (
+          {mode !== 'quick' ? (
             <Button
               size="sm"
               variant="tinted"
               type="button"
               onClick={() => {
                 setName(query.trim())
+                setServing('100 g')
                 setMode('quick')
               }}
               aria-label={t('Create custom food')}
@@ -529,8 +811,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
               <Icon name="plus" />
               <span>{t('Custom food')}</span>
             </Button>
-          )}
-          {mode === 'quick' && (
+          ) : (
             <Button size="sm" variant="ghost" type="button" onClick={() => setMode('library')}>
               {t('Back')}
             </Button>
@@ -538,7 +819,75 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
         </div>
       </div>
 
-      {mode === 'library' ? (
+      {mode !== 'quick' && (
+        <div className="nutr-mode-tabs" role="tablist" aria-label={t('Entry mode')}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'library'}
+            className={'nutr-mode-tab' + (mode === 'library' ? ' on' : '')}
+            data-mode-tab="library"
+            onClick={() => setMode('library')}
+          >
+            <Icon name="magnifier" />
+            <span>{t('Search')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'ai'}
+            className={'nutr-mode-tab' + (mode === 'ai' ? ' on' : '')}
+            data-mode-tab="ai"
+            onClick={() => setMode('ai')}
+          >
+            <Icon name="sparkles" />
+            <span>{t('AI Text')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'templates'}
+            className={'nutr-mode-tab' + (mode === 'templates' ? ' on' : '')}
+            data-mode-tab="templates"
+            onClick={() => setMode('templates')}
+          >
+            <Icon name="clipboard" />
+            <span>{t('Templates')}</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'quick_macros'}
+            className={'nutr-mode-tab' + (mode === 'quick_macros' ? ' on' : '')}
+            data-mode-tab="quick_macros"
+            onClick={() => {
+              setName('')
+              setServing('')
+              setKcal(0)
+              setProtein(0)
+              setCarbs(0)
+              setFat(0)
+              setMode('quick_macros')
+            }}
+          >
+            <Icon name="bolt" />
+            <span>{t('Quick')}</span>
+          </button>
+        </div>
+      )}
+
+      {sessionAdded.length > 0 && (
+        <div className="nutr-multi-bar" data-multi-bar>
+          <span>
+            <b>{t('{0} added', fmtNum(sessionAdded.length))}</b> · {t('{0} kcal', fmtNum(sessionTotalKcal))}
+          </span>
+          <Button size="xs" variant="primary" type="button" onClick={close}>
+            {t('Done')}
+          </Button>
+        </div>
+      )}
+
+      {mode === 'library' && (
         <div className="nutr-mt">
           <div className="nutr-search-row">
             <SearchField
@@ -558,7 +907,39 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
             </button>
           </div>
 
-          {picked && scaledPicked && (
+          {!query.trim() && (
+            <div className="nutr-cat-strip" role="group" aria-label={t('Categories')}>
+              {FOOD_CATEGORIES.map(cat => (
+                <button
+                  key={cat}
+                  type="button"
+                  className={'nutr-cat-chip' + (category === cat ? ' on' : '')}
+                  aria-pressed={category === cat}
+                  onClick={() => setCategory(cat)}
+                >
+                  {categoryLabelOf(cat)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {query.trim() && availableSources.length > 2 && (
+            <div className="nutr-cat-strip" role="group" aria-label={t('Sources')}>
+              {availableSources.map(src => (
+                <button
+                  key={src}
+                  type="button"
+                  className={'nutr-cat-chip' + (sourceFilter === src ? ' on' : '')}
+                  aria-pressed={sourceFilter === src}
+                  onClick={() => setSourceFilter(src)}
+                >
+                  {src === 'all' ? t('All') : (sourceBadgeOf(src) || src)}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {picked && previewPicked && (
             <div className="nutr-pick-panel" data-pick-panel>
               <div className="nutr-pick-hd">
                 <div className="nutr-pick-title">
@@ -568,94 +949,91 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
                       <span className="nutr-source-badge">{sourceBadgeOf(picked.source)}</span>
                     )}
                   </div>
-                  {picked.serving && <div className="nutr-item-s">{picked.serving}</div>}
+                  {picked.brand && <div className="nutr-food-brand">{picked.brand}</div>}
                 </div>
                 <button type="button" className="iconbtn" onClick={() => setPicked(null)} aria-label={t('Clear')}>
                   <Icon name="xmark" />
                 </button>
               </div>
 
-              <div className="nutr-qty-row">
-                <input
-                  type="text"
-                  inputMode="decimal"
-                  pattern="[0-9]*[.,]?[0-9]*"
-                  aria-label={t('Amount')}
-                  className="inp nutr-qty-input"
-                  value={amountText}
-                  onChange={e => setAmountText(e.target.value)}
-                  placeholder="0"
-                />
-                {canGramScale ? (
-                  <div className="nutr-unit-pills" role="radiogroup" aria-label={t('Unit')}>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={unit === 'g'}
-                      className={'nutr-unit-pill' + (unit === 'g' ? ' on' : '')}
-                      onClick={() => handleUnitChange('g')}
-                    >
-                      {t('g')}
-                    </button>
-                    <button
-                      type="button"
-                      role="radio"
-                      aria-checked={unit === 'serving'}
-                      className={'nutr-unit-pill' + (unit === 'serving' ? ' on' : '')}
-                      onClick={() => handleUnitChange('serving')}
-                    >
-                      {t('serving / piece')}
-                    </button>
-                  </div>
-                ) : (
-                  <div className="nutr-unit-static">
-                    {t('serving / piece')}
-                  </div>
-                )}
+              <div className="nutr-gram-row">
+                <button
+                  type="button"
+                  className="nutr-nudge-btn"
+                  aria-label={t('Decrease grams')}
+                  onClick={() => {
+                    const cur = isValidGrams ? parsedGrams : defaultGramsOf(picked)
+                    setGramsText(String(Math.max(1, Math.round(cur - stepNudge))))
+                  }}
+                >
+                  −{stepNudge}
+                </button>
+                <div className="nutr-gram-input-wrap">
+                  <input
+                    type="text"
+                    inputMode="decimal"
+                    pattern="[0-9]*[.,]?[0-9]*"
+                    aria-label={t('Grams')}
+                    className="inp nutr-qty-input"
+                    value={gramsText}
+                    onChange={e => setGramsText(e.target.value)}
+                    placeholder="0"
+                  />
+                  <span className="nutr-gram-unit">g</span>
+                </div>
+                <button
+                  type="button"
+                  className="nutr-nudge-btn"
+                  aria-label={t('Increase grams')}
+                  onClick={() => {
+                    const cur = isValidGrams ? parsedGrams : defaultGramsOf(picked)
+                    setGramsText(String(Math.min(5000, Math.round(cur + stepNudge))))
+                  }}
+                >
+                  +{stepNudge}
+                </button>
               </div>
 
               <div className="nutr-mult-chips">
-                {unit === 'g' ? (
-                  GRAM_PRESETS.map(g => (
-                    <button
-                      key={g}
-                      type="button"
-                      className={'nutr-chip' + (parsedAmount === g ? ' on' : '')}
-                      aria-pressed={parsedAmount === g}
-                      onClick={() => setAmountText(String(g))}
-                    >
-                      {g} g
-                    </button>
-                  ))
-                ) : (
-                  MULTIPLIER_PRESETS.map(p => (
-                    <button
-                      key={p}
-                      type="button"
-                      className={'nutr-chip' + (parsedAmount === p ? ' on' : '')}
-                      aria-pressed={parsedAmount === p}
-                      onClick={() => setAmountText(String(p))}
-                    >
-                      {fmtNum(p)}×
-                    </button>
-                  ))
-                )}
+                {smartGramPresets(picked).map(g => (
+                  <button
+                    key={g}
+                    type="button"
+                    className={'nutr-chip' + (parsedGrams === g ? ' on' : '')}
+                    aria-pressed={parsedGrams === g}
+                    onClick={() => setGramsText(String(g))}
+                  >
+                    {g} g
+                  </button>
+                ))}
               </div>
 
               <div className="nutr-pick-preview">
-                <b>{t('{0} kcal', fmtNum(scaledPicked.kcal))}</b>
-                <span>· {t('P {0}g · C {1}g · F {2}g', fmtNum(scaledPicked.protein), fmtNum(scaledPicked.carbs), fmtNum(scaledPicked.fat))}</span>
+                <b>{t('{0} kcal', fmtNum(previewPicked.kcal))}</b>
+                <span>· {t('P {0}g · C {1}g · F {2}g', fmtNum(previewPicked.protein), fmtNum(previewPicked.carbs), fmtNum(previewPicked.fat))}</span>
+              </div>
+
+              <div className={'nutr-impact' + (afterAddOver ? ' over' : '')}>
+                {t('After adding: {0} / {1} kcal', fmtNum(afterAddKcal), fmtNum(goals.kcal))}
               </div>
 
               <div className="row gap-2">
                 <Button
                   variant="primary"
                   type="button"
-                  disabled={!isValidAmount}
-                  onClick={() => isValidAmount && logFoodFinal(picked, scaledPicked)}
+                  disabled={!isValidGrams}
+                  onClick={() => isValidGrams && logFoodWithGrams(picked, scaledPicked, false)}
                   style={{ flex: 1 }}
                 >
                   {t('Add to {0}', mealLabelOf(meal))}
+                </Button>
+                <Button
+                  variant="tinted"
+                  type="button"
+                  disabled={!isValidGrams}
+                  onClick={() => isValidGrams && logFoodWithGrams(picked, scaledPicked, true)}
+                >
+                  {t('+ Add & more')}
                 </Button>
                 {picked.source && picked.source !== 'custom' && (
                   <Button
@@ -678,19 +1056,35 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           )}
 
           <div className="nutr-library">
-            {/* 1. External matches (Diyetkolik / Open Food Facts / Builtin) when typing */}
-            {externalHits.length > 0 && (
+            {visibleExternalHits.length > 0 && (
               <div>
                 <div className="sect-t">{t('Search results')}</div>
                 <div className="nutr-food-list">
-                  {externalHits.map(f => renderFoodCandidate(f, f.id || f.name))}
+                  {visibleExternalHits.map(f => renderFoodCandidate(f, f.id || f.name))}
                 </div>
               </div>
             )}
 
-            {/* 2. Saved local foods */}
-            {filteredSaved.length > 0 && (
-              <div className={externalHits.length > 0 ? 'nutr-mt' : ''}>
+            {categoryItems.length > 0 && (
+              <div>
+                <div className="sect-t">{categoryLabelOf(category)}</div>
+                <div className="nutr-food-list">
+                  {categoryItems.map(f => renderFoodCandidate(f, `cat:${f.id}`))}
+                </div>
+              </div>
+            )}
+
+            {mealFrequents.length > 0 && (
+              <div>
+                <div className="sect-t">{t('Frequent in {0}', mealLabelOf(meal))}</div>
+                <div className="nutr-food-list">
+                  {mealFrequents.map((f, i) => renderFoodCandidate(f, `mf:${f.id || f.name}:${i}`))}
+                </div>
+              </div>
+            )}
+
+            {filteredSaved.length > 0 && category === 'all' && (
+              <div className={visibleExternalHits.length > 0 || mealFrequents.length > 0 ? 'nutr-mt' : ''}>
                 <div className="sect-t">{t('Saved foods')}</div>
                 <div className="nutr-food-list">
                   {filteredSaved.map(f => renderFoodCandidate(f, `s:${f.id}`))}
@@ -698,9 +1092,8 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
               </div>
             )}
 
-            {/* 3. Recently logged */}
-            {filteredRecent.length > 0 && (
-              <div className={externalHits.length > 0 || filteredSaved.length > 0 ? 'nutr-mt' : ''}>
+            {filteredRecent.length > 0 && category === 'all' && (
+              <div className={visibleExternalHits.length > 0 || filteredSaved.length > 0 || mealFrequents.length > 0 ? 'nutr-mt' : ''}>
                 <div className="sect-t">{t('Recent')}</div>
                 <div className="nutr-food-list">
                   {filteredRecent.map((f, i) => renderFoodCandidate(f, `r:${f.foodId || f.name}:${i}`))}
@@ -708,8 +1101,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
               </div>
             )}
 
-            {/* 4. Empty search state -> Offer manual custom food creation */}
-            {query.trim() && externalHits.length === 0 && filteredSaved.length === 0 && filteredRecent.length === 0 && !searching && (
+            {query.trim() && visibleExternalHits.length === 0 && filteredSaved.length === 0 && filteredRecent.length === 0 && !searching && (
               <div className="nutr-sheet-empty">
                 <div className="nutr-sheet-empty-t">{t('No matching foods')}</div>
                 <div className="muted small" style={{ margin: '4px 0 12px' }}>
@@ -721,6 +1113,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
                   type="button"
                   onClick={() => {
                     setName(query.trim())
+                    setServing('100 g')
                     setMode('quick')
                   }}
                 >
@@ -729,7 +1122,6 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
               </div>
             )}
 
-            {/* 5. Clean footer link to manual creation */}
             {!picked && (
               <div className="nutr-foot-create">
                 <Button
@@ -738,6 +1130,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
                   type="button"
                   onClick={() => {
                     setName(query.trim())
+                    setServing('100 g')
                     setMode('quick')
                   }}
                 >
@@ -748,8 +1141,195 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
             )}
           </div>
         </div>
-      ) : (
-        /* ---- Mode 2: Manual Custom Food Creation Form (Secondary) ---- */
+      )}
+
+      {mode === 'ai' && (
+        <div className="nutr-mt nutr-ai-box" data-ai-mode>
+          <label className="sect-t">{t('Describe your meal')}</label>
+          <textarea
+            className="inp nutr-ai-textarea"
+            rows={3}
+            value={aiText}
+            onChange={e => setAiText(e.target.value)}
+            placeholder={t('e.g. 200g chicken breast, 150g rice, 1 tbsp olive oil')}
+            aria-label={t('Describe your meal')}
+          />
+          <div className="nutr-cat-strip" style={{ marginTop: 8 }}>
+            {[
+              t('200g chicken breast, 150g rice, 1 tbsp olive oil'),
+              t('2 boiled eggs, 2 slices bread, 50g white cheese'),
+            ].map(sample => (
+              <button
+                key={sample}
+                type="button"
+                className="nutr-cat-chip"
+                onClick={() => setAiText(sample)}
+              >
+                {sample}
+              </button>
+            ))}
+          </div>
+
+          <Button
+            variant="primary"
+            icon="sparkles"
+            type="button"
+            disabled={!aiText.trim() || aiParsing}
+            onClick={() => handleAnalyzeText()}
+            style={{ width: '100%', marginTop: 10 }}
+          >
+            {aiParsing ? t('Analyzing...') : t('Analyze meal')}
+          </Button>
+
+          {aiItems.length > 0 && (
+            <div className="nutr-mt">
+              <div className="nutr-ai-hdr">
+                <span className="sect-t" style={{ margin: 0 }}>{t('Detected foods')}</span>
+                <span className="nutr-source-badge">
+                  {aiSource === 'ai' ? t('AI Coach') : t('Smart parser')}
+                </span>
+              </div>
+              <div className="nutr-food-list" style={{ marginTop: 8 }}>
+                {aiItems.map(it => (
+                  <div key={it.id} className="nutr-ai-card" data-ai-item>
+                    <input
+                      type="checkbox"
+                      checked={it.checked}
+                      onChange={() => toggleAiItem(it.id)}
+                      aria-label={it.name}
+                      className="nutr-ai-chk"
+                    />
+                    <div className="nutr-ai-info">
+                      <div className="nutr-item-t">{it.name}</div>
+                      <div className="nutr-item-s">
+                        {t('{0} kcal', fmtNum(it.kcal))} · {t('P {0}g · C {1}g · F {2}g', fmtNum(it.protein), fmtNum(it.carbs), fmtNum(it.fat))}
+                      </div>
+                    </div>
+                    <div className="nutr-ai-gram">
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={t('Grams')}
+                        className="inp nutr-ai-gram-inp"
+                        value={it.gramsText ?? String(it.grams)}
+                        onChange={e => updateAiItemGrams(it.id, e.target.value)}
+                      />
+                      <span>g</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+              <div className="nutr-sheet-actions">
+                <Button
+                  variant="primary"
+                  type="button"
+                  disabled={!aiChecked.length}
+                  onClick={commitAiItems}
+                >
+                  {t('Add {0} items ({1} kcal)', fmtNum(aiChecked.length), fmtNum(aiTotalKcal))}
+                </Button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'templates' && (
+        <div className="nutr-mt" data-templates-mode>
+          {templates.length === 0 ? (
+            <div className="nutr-sheet-empty">
+              <div className="nutr-sheet-empty-t">{t('No saved meal templates')}</div>
+              <div className="muted small">
+                {t('Save any meal from the Nutrition screen to reuse it with one tap.')}
+              </div>
+            </div>
+          ) : (
+            <div className="nutr-food-list">
+              {templates.map(tpl => {
+                const totKcal = tpl.items.reduce((s, it) => s + (it.kcal || 0), 0)
+                const totP = Math.round(tpl.items.reduce((s, it) => s + (it.protein || 0), 0) * 10) / 10
+                const totC = Math.round(tpl.items.reduce((s, it) => s + (it.carbs || 0), 0) * 10) / 10
+                const totF = Math.round(tpl.items.reduce((s, it) => s + (it.fat || 0), 0) * 10) / 10
+                const preview = tpl.items.map(it => `${it.grams || 100} g ${it.name}`).join(', ')
+                return (
+                  <div key={tpl.id} className="nutr-food-row nutr-tpl-row" data-template-id={tpl.id}>
+                    <div className="nutr-food-main" style={{ cursor: 'default' }}>
+                      <span className="nutr-item-t">{tpl.name}</span>
+                      <span className="nutr-item-s">
+                        {t('{0} kcal', fmtNum(totKcal))} · {t('P {0}g · C {1}g · F {2}g', fmtNum(totP), fmtNum(totC), fmtNum(totF))}
+                      </span>
+                      <span className="nutr-food-brand">{preview}</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="iconbtn"
+                      aria-label={t('Delete template')}
+                      onClick={() => handleDeleteTemplate(tpl.id)}
+                    >
+                      <Icon name="trash" />
+                    </button>
+                    <button
+                      type="button"
+                      className="iconbtn nutr-quick-plus"
+                      aria-label={t('Add {0}', tpl.name)}
+                      onClick={() => handleLogTemplate(tpl)}
+                    >
+                      <Icon name="plus" />
+                    </button>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {mode === 'quick_macros' && (
+        <div className="nutr-mt" data-quick-macros-mode>
+          <label className="sect-t">{t('Label (optional)')}</label>
+          <TextField
+            value={name}
+            onChange={e => setName(e.target.value)}
+            placeholder={t('e.g. Restaurant lunch, Post-workout')}
+            aria-label={t('Label (optional)')}
+          />
+
+          <div className="nutr-form-grid nutr-mt">
+            <div className="nutr-num-cell">
+              <label className="nutr-num-lbl">{t('Calories')} (kcal)</label>
+              <NumberField value={kcal} decimal={false} onChange={v => setKcal(v ?? 0)} aria-label={t('Calories')} />
+            </div>
+            <div className="nutr-num-cell">
+              <label className="nutr-num-lbl">{t('Protein')} (g)</label>
+              <NumberField value={protein} decimal onChange={v => setProtein(v ?? 0)} aria-label={t('Protein')} />
+            </div>
+            <div className="nutr-num-cell">
+              <label className="nutr-num-lbl">{t('Carbs')} (g)</label>
+              <NumberField value={carbs} decimal onChange={v => setCarbs(v ?? 0)} aria-label={t('Carbs')} />
+            </div>
+            <div className="nutr-num-cell">
+              <label className="nutr-num-lbl">{t('Fat')} (g)</label>
+              <NumberField value={fat} decimal onChange={v => setFat(v ?? 0)} aria-label={t('Fat')} />
+            </div>
+          </div>
+
+          {autoKcal > 0 && cleanKcal(kcal) !== autoKcal && (
+            <button type="button" className="nutr-auto-kcal" onClick={() => setKcal(autoKcal)}>
+              <Icon name="calculator" />
+              <span>{t('From macros ({0} kcal)', fmtNum(autoKcal))}</span>
+            </button>
+          )}
+
+          <div className="nutr-sheet-actions">
+            <Button variant="primary" type="button" onClick={() => commitQuickAdd(true)} disabled={!canQuickAdd}>
+              {t('Add to {0}', mealLabelOf(meal))}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {mode === 'quick' && (
+        /* ---- Manual Custom Food Creation Form ---- */
         <div className="nutr-mt">
           <label className="sect-t">{t('Food name')}</label>
           <TextField
@@ -763,7 +1343,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           <TextField
             value={serving}
             onChange={e => setServing(e.target.value)}
-            placeholder={t('e.g. 100 g, 1 scoop')}
+            placeholder={t('e.g. 100 g')}
             aria-label={t('Serving size')}
           />
 
@@ -805,7 +1385,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           </div>
 
           <div className="nutr-sheet-actions">
-            <Button variant="primary" type="button" onClick={commitQuickAdd} disabled={!canQuickAdd}>
+            <Button variant="primary" type="button" onClick={() => commitQuickAdd(false)} disabled={!canQuickAdd}>
               {t('Add to {0}', mealLabelOf(meal))}
             </Button>
           </div>

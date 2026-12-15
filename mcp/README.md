@@ -67,7 +67,7 @@ the server's stderr.
 
 ## Tools
 
-Ten read-only tools, and one that writes:
+Twelve read-only tools, and one that writes:
 
 | Tool | What it answers |
 |---|---|
@@ -81,6 +81,9 @@ Ten read-only tools, and one that writes:
 | `estimate_1rm` | All-time best 1RM for an exercise + the trend, or a PR table across all exercises. |
 | `muscle_balance` | Which muscles I've trained this week/month/all-time, ranked + which I've neglected. |
 | `get_programme` | My programmes (routines as a block of weeks with %1RM / RPE targets), and which week of the running one I'm in. |
+| `get_nutrition_day` | Daily calories, protein/carbs/fat, remaining vs over-target macros, water intake (ml), sleep/steps wellness, and every meal's foods with gram servings. |
+| `get_nutrition_summary` | Multi-day nutrition window (7–30 days): diet consistency score, average intake, protein g/kg bodyweight, daily water & wellness, and meal templates. |
+| `get_health_overview` | Holistic snapshot across training, muscle balance, nutrition, hydration, bodyweight vs target, body fat % & measurements, sleep, steps/activity, and daily notes. |
 | `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Needs pairing: [Logging workouts](#logging-workouts). |
 
 `get_routine` and `preview_session` answer two different questions, and confusing them is the

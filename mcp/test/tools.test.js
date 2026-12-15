@@ -1467,3 +1467,101 @@ describe('get_workout set notes', () => {
     }
   })
 })
+
+/* ---------- nutrition tools ---------- */
+
+describe('get_nutrition_day and get_nutrition_summary', () => {
+  test('returns daily meals with clean gram servings, remaining macros, and water intake', () => {
+    const prevGoals = S.nutritionGoals
+    const prevLogs = S.nutritionLogs
+    S.nutritionGoals = { kcal: 2200, protein: 160, carbs: 220, fat: 70 }
+    S.nutritionLogs = {
+      [FAKE_TODAY_ISO]: {
+        waterMl: 1250,
+        meals: {
+          breakfast: [
+            { id: 'n1', name: 'Oats', serving: '100 g', qty: 0.5, kcal: 185, protein: 6.5, carbs: 30, fat: 3.5 },
+          ],
+          lunch: [
+            { id: 'n2', name: 'Chicken Breast', serving: '200 g', qty: 1, kcal: 330, protein: 62, carbs: 0, fat: 7.2 },
+          ],
+          dinner: [],
+          snacks: [],
+        },
+        _ts: 100,
+      },
+    }
+    _seedStateForTests(S)
+    try {
+      const day = call('get_nutrition_day', { date: FAKE_TODAY_ISO })
+      expect(day.date).toBe(FAKE_TODAY_ISO)
+      expect(day.water_ml).toBe(1250)
+      expect(day.totals).toEqual({ kcal: 515, protein: 68.5, carbs: 30, fat: 10.7 })
+      expect(day.remaining).toEqual({ kcal: 1685, protein: 91.5, carbs: 190, fat: 59.3 })
+      expect(day.meals.breakfast.items[0].serving).toBe('50 g')
+      expect(day.meals.lunch.items[0].serving).toBe('200 g')
+
+      const sum = call('get_nutrition_summary', { days: 7, end_date: FAKE_TODAY_ISO })
+      expect(sum.days).toBe(7)
+      expect(sum.logged_days).toBe(1)
+      expect(sum.averages_on_logged_days.kcal).toBe(515)
+      expect(sum.averages_on_logged_days.protein).toBe(68.5)
+      expect(sum.history[6].water_ml).toBe(1250)
+    } finally {
+      S.nutritionGoals = prevGoals
+      S.nutritionLogs = prevLogs
+      _seedStateForTests(S)
+    }
+  })
+
+  test('get_health_overview combines training, nutrition, target weight, body fat %, sleep, steps, and notes', () => {
+    const prevGoals = S.nutritionGoals
+    const prevLogs = S.nutritionLogs
+    const prevTarget = S.targetW
+    const prevMeas = S.measurements
+    const prevNotes = S.dayNotes
+    S.targetW = 75
+    S.nutritionGoals = { kcal: 2200, protein: 160, carbs: 220, fat: 70 }
+    S.nutritionLogs = {
+      [FAKE_TODAY_ISO]: {
+        waterMl: 1500,
+        wellness: { sleepHours: 7.5, sleepQuality: 4, steps: 9200, activeMin: 55, energy: 4 },
+        meals: {
+          breakfast: [{ id: 'n1', name: 'Eggs', serving: '120 g', qty: 1, kcal: 180, protein: 15, carbs: 1, fat: 12 }],
+          lunch: [],
+          dinner: [],
+          snacks: [],
+        },
+        _ts: 200,
+      },
+    }
+    S.measurements = [{ d: FAKE_TODAY_ISO, bodyFat: 15.2, waist: 81, other: [] }]
+    S.dayNotes = { [FAKE_TODAY_ISO]: 'Slept well, knees feel good' }
+    _seedStateForTests(S)
+    try {
+      const ov = call('get_health_overview', { days: 7, end_date: FAKE_TODAY_ISO })
+      expect(ov.body.target_weight).toBe(75)
+      expect(ov.body.latest_measurements.body_fat_pct).toBe(15.2)
+      expect(ov.body.latest_measurements.waist_cm).toBe(81)
+      expect(ov.nutrition.today.totals.kcal).toBe(180)
+      expect(ov.nutrition.today.water_ml).toBe(1500)
+      expect(ov.wellness.today).toEqual({
+        sleepHours: 7.5,
+        sleepQuality: 4,
+        steps: 9200,
+        activeMin: 55,
+        energy: 4,
+      })
+      expect(ov.wellness.averages.steps).toBe(9200)
+      expect(ov.wellness.day_notes[0].text).toBe('Slept well, knees feel good')
+      expect(ov.training.recent_workouts.length).toBeGreaterThanOrEqual(0)
+    } finally {
+      S.nutritionGoals = prevGoals
+      S.nutritionLogs = prevLogs
+      S.targetW = prevTarget
+      S.measurements = prevMeas
+      S.dayNotes = prevNotes
+      _seedStateForTests(S)
+    }
+  })
+})

@@ -22,6 +22,20 @@ import { buildSessionEntries, startsFromLast } from '../../frontend/src/lib/sess
 import { programmesOf, programmeStatus, programmeRoutineIds } from '../../frontend/src/lib/programmes.js'
 import { readingsOf, dailyModeOf } from '../../frontend/src/lib/weigh-ins.js'
 import { setVideosOf, setVideoCount } from '../../frontend/src/lib/set-videos.js'
+import {
+  MEAL_TYPES,
+  dayTotals,
+  dietConsistencyScore,
+  formatEntryServing,
+  mealTemplatesOf,
+  mealTotals,
+  nutritionDay,
+  nutritionGoalsOf,
+  nutritionHistoryWindow,
+  shiftISO,
+  waterOfDay,
+  wellnessOfDay,
+} from '../../frontend/src/lib/nutrition.js'
 
 /* ---------- helpers ---------- */
 
@@ -741,8 +755,299 @@ export const getProgramme = {
   }
 }
 
+/* ---------- nutrition & holistic health ---------- */
+
+const round1 = n => Math.round(n * 10) / 10
+
+function sortedBodyweights(S, endDate) {
+  return (Array.isArray(S?.bodyweight) ? S.bodyweight : [])
+    .filter(b => b && b.d && (!endDate || b.d <= endDate) && Number(b.w) > 0)
+    .sort((a, b) => a.d.localeCompare(b.d))
+}
+
+function toKg(S, w) {
+  const n = Number(w)
+  if (!Number.isFinite(n) || n <= 0) return null
+  return round1(S?.unit === 'lb' ? n / 2.20462 : n)
+}
+
+function latestBodyweightKg(S, endDate) {
+  const rows = sortedBodyweights(S, endDate)
+  const last = rows.length ? rows[rows.length - 1] : null
+  return last ? toKg(S, last.w) : null
+}
+
+/** get_nutrition_day — full calorie, macro, meal-by-meal, water, and wellness breakdown for one date. */
+export const getNutritionDay = {
+  name: 'get_nutrition_day',
+  description: 'Get nutrition intake and daily wellness for a single date (defaults to today): daily calorie & macro goals, consumed totals, remaining or over-target values, water intake (ml), sleep/steps/activity wellness, and every logged food item grouped by meal (breakfast, lunch, dinner, snacks) with gram servings.',
+  schema: {
+    date: isoDate().optional().describe('Calendar date as YYYY-MM-DD (defaults to today).')
+  },
+  handler: ({ date } = {}) => {
+    const S = getState()
+    if (!S) return noState()
+    const iso = date || todayIso()
+    const goals = nutritionGoalsOf(S)
+    const day = nutritionDay(S, iso)
+    const totals = dayTotals(day)
+    const waterMl = waterOfDay(S, iso)
+    const wellness = wellnessOfDay(S, iso)
+
+    const remaining = {
+      kcal: Math.max(0, goals.kcal - totals.kcal),
+      protein: Math.max(0, round1(goals.protein - totals.protein)),
+      carbs: Math.max(0, round1(goals.carbs - totals.carbs)),
+      fat: Math.max(0, round1(goals.fat - totals.fat)),
+    }
+    const overTarget = {
+      kcal: Math.max(0, totals.kcal - goals.kcal),
+      protein: Math.max(0, round1(totals.protein - goals.protein)),
+      carbs: Math.max(0, round1(totals.carbs - goals.carbs)),
+      fat: Math.max(0, round1(totals.fat - goals.fat)),
+    }
+
+    const meals = {}
+    for (const m of MEAL_TYPES) {
+      const items = day.meals[m] || []
+      meals[m] = {
+        totals: mealTotals(items),
+        items: items.map(it => ({
+          name: it.name,
+          serving: formatEntryServing(it) || it.serving || '',
+          kcal: it.kcal,
+          protein: it.protein,
+          carbs: it.carbs,
+          fat: it.fat,
+        })),
+      }
+    }
+
+    return {
+      date: iso,
+      goals,
+      totals,
+      remaining,
+      over_target: overTarget,
+      water_ml: waterMl,
+      wellness,
+      meals,
+    }
+  }
+}
+
+/** get_nutrition_summary — multi-day calorie/macro trends, consistency score, protein g/kg, water, wellness, and saved templates. */
+export const getNutritionSummary = {
+  name: 'get_nutrition_summary',
+  description: 'Get a multi-day nutrition summary (7 to 30 days): diet consistency score (0-100), daily average calories & macros on logged days, protein g/kg bodyweight, per-day breakdown with water intake and sleep/activity wellness, daily goals, and saved meal templates.',
+  schema: {
+    days: z.number().int().min(1).max(30).optional().describe('Number of days to summarize ending on end_date (1..30, defaults to 7).'),
+    end_date: isoDate().optional().describe('Last date of the window as YYYY-MM-DD (defaults to today).')
+  },
+  handler: ({ days = 7, end_date } = {}) => {
+    const S = getState()
+    if (!S) return noState()
+    const endDate = end_date || todayIso()
+    const goals = nutritionGoalsOf(S)
+    const win = nutritionHistoryWindow(S, endDate, days)
+    const consistency = dietConsistencyScore(S, endDate, days)
+    const logged = win.filter(d => d.logged)
+    const bwKg = latestBodyweightKg(S, endDate)
+
+    const avg = field => (logged.length > 0 ? round1(logged.reduce((s, d) => s + (Number(d[field]) || 0), 0) / logged.length) : 0)
+    const avgProtein = avg('protein')
+
+    return {
+      end_date: endDate,
+      days: win.length,
+      goals,
+      bodyweight_kg: bwKg,
+      logged_days: logged.length,
+      consistency_score: consistency.score,
+      consistency_tier: consistency.tier,
+      averages_on_logged_days: {
+        kcal: Math.round(avg('kcal')),
+        protein: avgProtein,
+        carbs: avg('carbs'),
+        fat: avg('fat'),
+        protein_g_per_kg: bwKg && avgProtein > 0 ? Math.round((avgProtein / bwKg) * 100) / 100 : null,
+      },
+      history: win.map(d => ({
+        date: d.date,
+        logged: d.logged,
+        kcal: d.kcal,
+        protein: d.protein,
+        carbs: d.carbs,
+        fat: d.fat,
+        over_target: d.over,
+        water_ml: waterOfDay(S, d.date),
+        wellness: wellnessOfDay(S, d.date),
+      })),
+      meal_templates: mealTemplatesOf(S).map(tpl => ({
+        name: tpl.name,
+        item_count: tpl.items.length,
+        kcal: tpl.items.reduce((s, x) => s + (x.kcal || 0), 0),
+      })),
+    }
+  }
+}
+
+/** get_health_overview — holistic snapshot of training, nutrition, bodyweight & goal, body fat/measurements, sleep, activity, and notes. */
+export const getHealthOverview = {
+  name: 'get_health_overview',
+  description: 'Get a holistic health overview combining training sessions & muscle balance, nutrition & hydration, bodyweight vs target weight, body fat % & measurements, sleep, daily steps/activity, and daily notes over a date window.',
+  schema: {
+    days: z.number().int().min(1).max(30).optional().describe('Window size in days ending on end_date (1..30, defaults to 7).'),
+    end_date: isoDate().optional().describe('End date as YYYY-MM-DD (defaults to today).')
+  },
+  handler: ({ days = 7, end_date } = {}) => {
+    const S = getState()
+    if (!S) return noState()
+    const count = Math.max(1, Math.min(30, Math.trunc(Number(days) || 7)))
+    const endDate = end_date || todayIso()
+    const startDate = shiftISO(endDate, -(count - 1))
+
+    // Body composition & weight goals
+    const bwRows = sortedBodyweights(S, endDate)
+    const latestBw = bwRows.length ? bwRows[bwRows.length - 1] : null
+    const bwInWin = bwRows.filter(b => b.d >= startDate && b.d <= endDate)
+    const bwChange = bwInWin.length >= 2 ? round1(bwInWin[bwInWin.length - 1].w - bwInWin[0].w) : null
+    const measRows = (Array.isArray(S.measurements) ? S.measurements : [])
+      .filter(m => m && m.d && m.d <= endDate)
+      .sort((a, b) => a.d.localeCompare(b.d))
+    const latestMeas = measRows.length ? measRows[measRows.length - 1] : null
+    const bfRows = measRows.filter(m => Number.isFinite(Number(m.bodyFat)))
+
+    // Nutrition
+    const goals = nutritionGoalsOf(S)
+    const todayDay = nutritionDay(S, endDate)
+    const todayTot = dayTotals(todayDay)
+    const todayWater = waterOfDay(S, endDate)
+    const win = nutritionHistoryWindow(S, endDate, count)
+    const logged = win.filter(d => d.logged)
+    const consistency = dietConsistencyScore(S, endDate, count)
+    const bwKg = latestBw ? toKg(S, latestBw.w) : null
+    const nAvg = f => (logged.length > 0 ? round1(logged.reduce((s, d) => s + (Number(d[f]) || 0), 0) / logged.length) : 0)
+    const avgP = nAvg('protein')
+
+    // Wellness (sleep, steps, activeMin, energy) & water
+    const avgWellnessField = (vals, dec = 1) => {
+      const clean = vals.filter(v => Number.isFinite(v) && v > 0)
+      if (!clean.length) return null
+      const m = clean.reduce((a, b) => a + b, 0) / clean.length
+      return dec === 0 ? Math.round(m) : Math.round(m * 10) / 10
+    }
+    const wellnessRows = win.map(d => {
+      const w = wellnessOfDay(S, d.date)
+      const waterMl = waterOfDay(S, d.date)
+      return { date: d.date, ...w, water_ml: waterMl }
+    })
+    const loggedWellness = wellnessRows.filter(
+      r => r.sleepHours != null || r.sleepQuality != null || r.steps != null || r.activeMin != null || r.energy != null || r.water_ml > 0
+    )
+    const formatDayNote = val => {
+      if (typeof val === 'string') return val.trim().slice(0, 300)
+      if (!val || typeof val !== 'object') return ''
+      const tag = typeof val.tag === 'string' && val.tag.trim() ? `[${val.tag.trim()}]` : ''
+      const txt = typeof val.text === 'string' ? val.text.trim() : ''
+      return [tag, txt].filter(Boolean).join(' ').slice(0, 300)
+    }
+    const dayNotes = Object.entries(S.dayNotes && typeof S.dayNotes === 'object' ? S.dayNotes : {})
+      .filter(([d]) => d >= startDate && d <= endDate)
+      .map(([date, val]) => ({ date, text: formatDayNote(val) }))
+      .filter(x => x.text)
+      .sort((a, b) => b.date.localeCompare(a.date))
+
+    // Training
+    const workoutsInWin = (Array.isArray(S.workouts) ? S.workouts : [])
+      .filter(w => w && w.d && w.d >= startDate && w.d <= endDate)
+      .sort((a, b) => (b.d || '').localeCompare(a.d || ''))
+    const loadMap = loadOfWorkouts(workoutsInWin)
+    const rankedMuscles = Object.entries(loadMap)
+      .map(([m, sets]) => ({ muscle: muscleName(m), sets: round1(sets) }))
+      .sort((a, b) => b.sets - a.sets)
+
+    return {
+      end_date: endDate,
+      days: count,
+      body: {
+        unit: S.unit || 'kg',
+        latest_weight: latestBw ? { date: latestBw.d, weight: latestBw.w, weight_kg: bwKg } : null,
+        target_weight: S.targetW || null,
+        rate_goal: S.rateGoal || null,
+        weight_change_in_window: bwChange,
+        latest_measurements: latestMeas ? {
+          date: latestMeas.d,
+          body_fat_pct: latestMeas.bodyFat ?? null,
+          waist_cm: latestMeas.waist ?? null,
+          chest_cm: latestMeas.chest ?? null,
+          neck_cm: latestMeas.neck ?? null,
+          hips_cm: latestMeas.hips ?? null,
+          abdomen_cm: latestMeas.abdomen ?? null,
+          other: (Array.isArray(latestMeas.other) ? latestMeas.other : [])
+            .filter(o => o && o.value != null)
+            .map(o => ({ name: o.name, value: o.value, unit: o.unit || null })),
+        } : null,
+        body_fat_trend: bfRows.slice(-5).map(m => ({ date: m.d, body_fat_pct: m.bodyFat })),
+      },
+      nutrition: {
+        goals,
+        today: {
+          totals: todayTot,
+          remaining: {
+            kcal: Math.max(0, goals.kcal - todayTot.kcal),
+            protein: Math.max(0, round1(goals.protein - todayTot.protein)),
+            carbs: Math.max(0, round1(goals.carbs - todayTot.carbs)),
+            fat: Math.max(0, round1(goals.fat - todayTot.fat)),
+          },
+          water_ml: todayWater,
+        },
+        logged_days: logged.length,
+        consistency_score: consistency.score,
+        consistency_tier: consistency.tier,
+        averages_on_logged_days: {
+          kcal: Math.round(nAvg('kcal')),
+          protein: avgP,
+          carbs: nAvg('carbs'),
+          fat: nAvg('fat'),
+          protein_g_per_kg: bwKg && avgP > 0 ? Math.round((avgP / bwKg) * 100) / 100 : null,
+        },
+      },
+      wellness: {
+        today: wellnessOfDay(S, endDate),
+        averages: {
+          sleep_hours: avgWellnessField(wellnessRows.map(r => r.sleepHours), 1),
+          sleep_quality: avgWellnessField(wellnessRows.map(r => r.sleepQuality), 1),
+          steps: avgWellnessField(wellnessRows.map(r => r.steps), 0),
+          active_min: avgWellnessField(wellnessRows.map(r => r.activeMin), 0),
+          energy: avgWellnessField(wellnessRows.map(r => r.energy), 1),
+          water_ml: avgWellnessField(wellnessRows.map(r => r.water_ml), 0),
+        },
+        history: loggedWellness,
+        day_notes: dayNotes,
+      },
+      training: {
+        sessions_in_window: workoutsInWin.length,
+        recent_workouts: workoutsInWin.slice(0, 14).map(w => ({
+          date: w.d,
+          routine_name: w.name || null,
+          sets_done: setsDone(w),
+          volume: workoutVolume(w),
+          duration: w.end && w.start ? friendlyDuration(w.end - w.start) : null,
+          prs: (w.prs || []).length,
+          avg_hr: w.hr?.avg ?? null,
+        })),
+        muscle_balance: {
+          top_muscles: rankedMuscles.filter(x => x.sets > 0).slice(0, 5),
+          lowest_muscles: rankedMuscles.slice(-5).reverse(),
+        },
+      },
+    }
+  }
+}
+
 export const TOOLS = [
-  listRoutines, getRoutine, previewSession, getWeekPlan, listWorkouts, getWorkout, getBodyweight, estimate1rm, muscleBalance, getProgramme
+  listRoutines, getRoutine, previewSession, getWeekPlan, listWorkouts, getWorkout, getBodyweight, estimate1rm, muscleBalance, getProgramme, getNutritionDay, getNutritionSummary, getHealthOverview
 ]
 
 function noState() {

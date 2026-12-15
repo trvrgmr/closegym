@@ -11,7 +11,6 @@ import { useStore } from './useStore.js'
 import { REST_MAX } from '../lib/duration.js'
 import { accentValue } from '../lib/accent.js'
 import { COUNT_IN_SEC, chainCues, heldSec, phaseLeft, resumedEnd, shouldWait } from '../lib/auto-holds.js'
-import { cues, bindCueState } from '../lib/spoken-cues.js'
 
 // Timed holds that run themselves (lib/auto-holds.js): the workout screen hands in what comes
 // next and how to start it (bindAuto, views/Workout.jsx), this store runs the clocks. Without the
@@ -43,16 +42,9 @@ const autoMustWait = () => {
 // timer this browser's own: a desktop tab finishing its rest on screen used to cancel the
 // alert the phone in the gym was waiting for, because the server held one timer per account.
 const pushRestTimer = sec => { if (useStore.getState().user) api('/api/push/rest-timer', { method: 'POST', body: JSON.stringify({ seconds: sec, deviceId: deviceId() }) }).catch(() => {}) }
-const cancelPushRestTimer = () => { if (useStore.getState().user && !useStore.getState().tourSandbox) api('/api/push/rest-timer/cancel', { method: 'POST', body: JSON.stringify({ deviceId: deviceId() }) }).catch(() => {}) }
+const cancelPushRestTimer = () => { if (useStore.getState().user) api('/api/push/rest-timer/cancel', { method: 'POST', body: JSON.stringify({ deviceId: deviceId() }) }).catch(() => {}) }
 
-// Books the end of a rest with whatever can announce it while the app is not looking: in the
-// Android app a native alarm and the countdown notification, everywhere else (and wherever that
-// alarm could not be set) the server's push. The web build books the push at once, as before.
-// A switch-sides pause (Workout.jsx SWITCH_SIDES_SEC) books no server push, whose words are "rest over":
-// it is ten seconds between the two sides of a hold, and the app is in your hand.
 const bookRestEnd = (endsAt, totalSec, kind) => {
-  // The tour's practice workout (useStore enterTourSandbox) rests on screen only.
-  if (useStore.getState().tourSandbox) return
   const switching = kind === 'switch'
   if (!MOBILE) { if (!switching) pushRestTimer(Math.max(1, Math.round((endsAt - Date.now()) / 1000))); return }
   const { S } = useStore.getState()
@@ -73,7 +65,7 @@ const autoForecast = owner => { try { return autoHooks?.forecast?.(owner) || [] 
 // The count-in and the hold of a chain, booked with the phone the same way (no countdown card:
 // that one is the rest's, with the rest's buttons). Only the phone app, and not the tour.
 const bookAutoChain = (start, at, owner) => {
-  if (!MOBILE || !owner || useStore.getState().tourSandbox) return
+  if (!MOBILE || !owner) return
   const { S } = useStore.getState()
   const chain = chainCues({ start, at, name: owner.label, plan: owner.plan, forecast: autoForecast(owner), words: autoWords })
   armRestAlert(at, { title: chain.title, totalSec: Math.max(1, Math.round((at - Date.now()) / 1000)), countdown: false, cues: chain.cues, ...alertPrefs(S) })
@@ -162,7 +154,7 @@ const runWork = (set, get) => {
     if (left <= 0) {
       if (seenLive && !wk.alerted) {
         endTone(snd, endSound)
-        alertBuzz([200, 100, 200]); get().flashTimer()
+        alertBuzz([200, 100, 200])
       }
       if (wk.overtime && left > -MAX_WORK_OVERTIME_SEC) { set({ work: { ...wk, left, alerted: true } }); return }
       const done = workDone || ownerDone(wk)
@@ -173,7 +165,7 @@ const runWork = (set, get) => {
       if (done) done(wk.total - left, { chimed: seenLive && !wk.alerted, endedAt: Math.min(Date.now(), wk.endsAt - Math.min(0, left) * 1000) })
       return
     }
-    if (left <= 3) { beep(snd, 660, 0.1); if (seenLive) cues.count(left) }
+    if (left <= 3) { beep(snd, 660, 0.1) }
     set({ work: { ...wk, left } })
   }
   workInt = setInterval(workTick, 1000)
@@ -229,7 +221,7 @@ const runRest = (set, get) => {
     if (left <= 0 && tm.kind === 'switch') {
       // Over like a hold is: the chime and its buzz, then the bar goes. No "Ready", no toast:
       // the other side is the next thing, one tap away.
-      if (seenLive) { endTone(snd, endSound); alertBuzz([200, 100, 200]); get().flashTimer() }
+      if (seenLive) { endTone(snd, endSound); alertBuzz([200, 100, 200]) }
       stopRestTicking()
       set({ timer: null })
       return
@@ -239,8 +231,7 @@ const runRest = (set, get) => {
         // The Android alarm for this end stays quiet while the app is on screen, so this chime is
         // the only one. Locked, this branch never runs and the alarm's tone does.
         endTone(snd, endSound)
-        alertBuzz([200, 100, 200]); get().flashTimer()
-        cues.restOver()
+        alertBuzz([200, 100, 200])
       }
       // The toast stays even when the rest ran out while the app was hidden: a guest, or anyone
       // without push permission, gets no notification, and a countdown that silently vanishes
@@ -255,7 +246,6 @@ const runRest = (set, get) => {
       return
     }
     if (left <= 3) beep(snd, 660, 0.1)
-    if (seenLive) cues.restLeft(left, tm.total)
     set({ timer: { ...tm, left } })
   }
   timerInt = setInterval(timerTick, 1000)
@@ -285,13 +275,7 @@ export const useUI = create((set, get) => ({
   work: null,          // work countdown DURING a timed set (issue #16) — { left, total, endsAt, label, overtime?, paused?, auto? }
   countIn: null,       // the 3-2-1 before a hold that starts by itself — { owner, left, total, endsAt, paused?, waiting? }
   autoSay: '',         // what the count-in last said, for a screen reader (RestTimer.jsx, a polite live region)
-  timerFlashId: 0,     // changing the id retriggers the theme-blink visual alert
   bindAuto(h) { return bindAuto(h) },   // the workout screen's hooks for holds that run themselves
-
-  flashTimer() {
-    if (!useStore.getState().S.timerFlash) return
-    set(s => ({ timerFlashId: s.timerFlashId + 1 }))
-  },
 
   openSheet(render, { kind = 'sheet', locked = false, wide = false } = {}) {
     const id = uid()
@@ -365,8 +349,6 @@ export const useUI = create((set, get) => ({
     set({ timer: { left: sec, total: sec, endsAt, forIdx, ...(forSet != null ? { forSet } : {}), ...(kind === 'switch' ? { kind } : {}), ...(next ? { autoNext: next.label } : {}) } })
     bookRestEnd(endsAt, sec, kind)
     runRest(set, get)
-    // Spoken cues: the next set, said as the rest begins (lib/spoken-cues.js).
-    if (kind !== 'switch') cues.restStarted(forIdx)
   },
   // Holding the rest where it is — a longer break than planned, a machine to wait for, a phone
   // call (#193). Paused time does not count: the countdown stops, and so does everything that
@@ -693,12 +675,12 @@ const runCountIn = (set, get) => {
     if (left > 0) {
       // The moment this number came up; a tick that is late by more than a moment says nothing.
       const live = visible && now - (ci.endsAt - left * 1000) < 1500
-      if (live) { beep(snd, 660, 0.12); vibrate(60); cues.count(left) }
+      if (live) { beep(snd, 660, 0.12); vibrate(60) }
       set({ countIn: { ...ci, left }, autoSay: live ? String(left) : get().autoSay })
       return
     }
     const live = visible && now - ci.endsAt < 1500
-    if (live) { beep(snd, 990, 0.3); vibrate(250); cues.go() }
+    if (live) { beep(snd, 990, 0.3); vibrate(250) }
     stopCountInTicking()
     set({ countIn: null, autoSay: live ? t('Go!') : '' })
     try { autoHooks?.startHold?.(ci.owner, ci.endsAt) } catch { /* the play button still works */ }
@@ -767,7 +749,7 @@ export function restoreRest(now = Date.now()) {
   return true
 }
 // A practice rest from the tour is never kept for the next start; its end (null) is.
-useUI.subscribe((s, prev) => { if (s.timer !== prev.timer && (!s.timer || !useStore.getState().tourSandbox)) saveRest(s.timer) })
+useUI.subscribe((s, prev) => { if (s.timer !== prev.timer) saveRest(s.timer) })
 restoreRest()
 
 // The hold (a timed set) the same way: a reload or the app being killed mid-plank used to drop
@@ -812,7 +794,7 @@ export function restoreWork(now = Date.now()) {
   runWork(useUI.setState, useUI.getState)
   return true
 }
-useUI.subscribe((s, prev) => { if (s.work !== prev.work && (!s.work || !useStore.getState().tourSandbox) && (!s.work || !prev.work || s.work.owner !== prev.work.owner || s.work.endsAt !== prev.work.endsAt || s.work.alerted !== prev.work.alerted || s.work.paused !== prev.work.paused || s.work.auto !== prev.work.auto)) saveWork(s.work) })
+useUI.subscribe((s, prev) => { if (s.work !== prev.work && (!s.work || !prev.work || s.work.owner !== prev.work.owner || s.work.endsAt !== prev.work.endsAt || s.work.alerted !== prev.work.alerted || s.work.paused !== prev.work.paused || s.work.auto !== prev.work.auto)) saveWork(s.work) })
 restoreWork()
 
 // Buttons on the rest notification (pause, ±15s, skip) change the countdown in the
@@ -826,6 +808,3 @@ bindNativeRest(ev => {
   const total = Math.max(left, Math.round((ev.totalMs || 0) / 1000))
   useUI.getState().followNativeRest({ endsAt: ev.endsAt, left, total, paused: !!ev.paused })
 })
-
-// Spoken cues read the profile (on or off, the rate, the running workout) from the store.
-bindCueState(() => useStore.getState?.()?.S)

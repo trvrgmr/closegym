@@ -9,7 +9,6 @@ import { workoutVolume, setsDone } from '../lib/history.js'
 import { confirmSheet } from '../sheets.jsx'
 import Icon from '../components/Icon.jsx'
 import { Button } from '../components/ui.jsx'
-import AdminCoach from './AdminCoach.jsx'
 import '../admin.css'
 
 // Admin-only operator dashboard (owner passkey + admin flag; guarded again server-side).
@@ -310,15 +309,6 @@ function AuditCard({ tick, owner }) {
 
 export default function Admin() {
   const nav = useNavigate()
-  // Opened from Settings → AI Coach (the hosted app's way to the Coach, which is the server's):
-  // straight to the Coach card rather than the top of the page.
-  const toCoach = useLocation().state?.section === 'coach'
-  const coachRef = useRef(null)
-  useEffect(() => {
-    if (!toCoach) return
-    const tm = setTimeout(() => coachRef.current?.scrollIntoView({ block: 'start' }), 50)
-    return () => clearTimeout(tm)
-  }, [toCoach])
   const user = useStore(s => s.user)
   const openSheet = useUI(s => s.openSheet)
   const [users, setUsers] = useState(null)
@@ -384,10 +374,6 @@ export default function Admin() {
         <span className="adm-pill acc">{dur(Date.now() - u.live.startedAt)}</span>
       </div>)}
     </div>}
-
-    {/* The Coach setup. Renders nothing at all unless the instance offers the Coach, so an admin
-        page on a box that never enabled it is byte-for-byte the page it was before. */}
-    <div ref={coachRef} className="adm-coach-anchor"><AdminCoach /></div>
 
     <InvitesCard invites={invites} reload={loadInvites} inviteOnly={inviteOnly} />
 

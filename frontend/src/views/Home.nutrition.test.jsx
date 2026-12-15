@@ -6,7 +6,7 @@ import { useStore, DEF } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
 import { setLang } from '../lib/i18n.js'
 import { todayISO } from '../lib/format.js'
-import { addMealEntry, setNutritionGoals, shiftISO } from '../lib/nutrition.js'
+import { addMealEntry, setNutritionGoals, shiftISO, suggestMealForTime } from '../lib/nutrition.js'
 import Modals from '../components/Modals.jsx'
 import Home from './Home.jsx'
 
@@ -203,13 +203,20 @@ describe('Home Nutrition 7-Day & Consistency Card', () => {
     expect(historyPill).toBeTruthy()
     expect(goalsPill).toBeTruthy()
 
-    // 1. Log food pill -> opens NutritionFoodSheet
+    // 1. Log food pill -> opens NutritionFoodSheet with time-suggested meal & top meal picker
     act(() => {
       logFoodPill.click()
     })
     let sheet = host.querySelector('#modal-root .sheet')
     expect(sheet).not.toBeNull()
-    expect(sheet.querySelector('h3')?.textContent).toContain('Add to Breakfast')
+    const expectedMealLabel = {
+      breakfast: 'Breakfast',
+      lunch: 'Lunch',
+      dinner: 'Dinner',
+      snacks: 'Snacks',
+    }[suggestMealForTime()]
+    expect(sheet.querySelector('h3')?.textContent).toContain(`Add to ${expectedMealLabel}`)
+    expect(sheet.querySelector('.nutr-meal-trigger')).not.toBeNull()
     act(() => {
       useUI.getState().closeAll()
     })

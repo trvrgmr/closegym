@@ -1,5 +1,24 @@
 import { uid, todayISO } from './format.js'
 
+/** Locale-safe Turkish ASCII folding + lowercase for consistent search matching. */
+export function foldTurkish(str) {
+  return String(str || '')
+    .replace(/İ/g, 'i')
+    .replace(/I/g, 'i')
+    .replace(/ı/g, 'i')
+    .replace(/Ğ/g, 'g')
+    .replace(/ğ/g, 'g')
+    .replace(/Ü/g, 'u')
+    .replace(/ü/g, 'u')
+    .replace(/Ş/g, 's')
+    .replace(/ş/g, 's')
+    .replace(/Ö/g, 'o')
+    .replace(/ö/g, 'o')
+    .replace(/Ç/g, 'c')
+    .replace(/ç/g, 'c')
+    .toLowerCase()
+}
+
 export const DEFAULT_NUTRITION_GOALS = Object.freeze({
   kcal: 2200,
   protein: 160,
@@ -112,6 +131,98 @@ export function scaleFoodMacros(base, qty = 1) {
   }
 }
 
+/** Extracts grams/ml from a serving label like `"150 g"`, `"1 avuç (80 g)"`, or `"200 ml"`. */
+export function parseGramsFromServing(serving, fallback = null) {
+  const s = typeof serving === 'string' ? serving.trim() : ''
+  if (!s) return fallback
+  const paren = s.match(/\(\s*(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram|grams|ml)\b/i)
+  const direct = paren || s.match(/(\d+(?:[.,]\d+)?)\s*(?:g|gr|gram|grams|ml)\b/i)
+  if (!direct) return fallback
+  const n = Number(direct[1].replace(',', '.'))
+  if (!Number.isFinite(n) || n <= 0) return fallback
+  return round1(Math.min(n, NUTRITION_NUM_MAX))
+}
+
+/** Total grams for a meal entry (multiplying serving grams by legacy `qty` when > 0), or null if non-gram. */
+export function entryTotalGrams(entry) {
+  if (!isMap(entry)) return null
+  const g = parseGramsFromServing(entry.serving, null)
+  if (!(g > 0)) return null
+  const q = Number(entry.qty)
+  const mult = Number.isFinite(q) && q > 0 ? q : 1
+  return round1(Math.min(g * mult, NUTRITION_NUM_MAX))
+}
+
+/** Formats an entry's serving as clean total grams (e.g. `"75 g"`), falling back to raw serving if non-gram. */
+export function formatEntryServing(entry) {
+  const g = entryTotalGrams(entry)
+  if (g != null && g > 0) return `${g} g`
+  return typeof entry?.serving === 'string' ? entry.serving.trim() : ''
+}
+
+/** Derives canonical per-100g nutrition values from any food/entry object. */
+export function per100gOfFood(food) {
+  if (!isMap(food)) return { kcal: 0, protein: 0, carbs: 0, fat: 0 }
+  if (isMap(food.per100g)) {
+    return {
+      kcal: cleanKcal(food.per100g.kcal),
+      protein: cleanMacro(food.per100g.protein),
+      carbs: cleanMacro(food.per100g.carbs),
+      fat: cleanMacro(food.per100g.fat),
+    }
+  }
+  const baseGrams = Number(food.gramsPerServing) > 0
+    ? Number(food.gramsPerServing)
+    : parseGramsFromServing(food.serving, 100)
+  const ratio = baseGrams > 0 ? 100 / baseGrams : 1
+  return {
+    kcal: cleanKcal((Number(food.kcal) || 0) * ratio),
+    protein: cleanMacro((Number(food.protein) || 0) * ratio),
+    carbs: cleanMacro((Number(food.carbs) || 0) * ratio),
+    fat: cleanMacro((Number(food.fat) || 0) * ratio),
+  }
+}
+
+/** Scales a food item directly to `grams` (1..5000 g) and returns canonical gram-only entry values. */
+export function scaleFoodGrams(food, grams = 100) {
+  const gRaw = Number(grams)
+  const g = Number.isFinite(gRaw) && gRaw > 0 ? round1(Math.max(1, Math.min(5000, gRaw))) : 100
+  const p100 = per100gOfFood(food)
+  const ratio = g / 100
+  return {
+    grams: g,
+    serving: `${g} g`,
+    qty: 1,
+    per100g: p100,
+    kcal: cleanKcal(p100.kcal * ratio),
+    protein: cleanMacro(p100.protein * ratio),
+    carbs: cleanMacro(p100.carbs * ratio),
+    fat: cleanMacro(p100.fat * ratio),
+  }
+}
+
+/** Returns 4 category/portion-aware gram preset chips for quick entry. */
+export function smartGramPresets(food) {
+  const cat = String(food?.category || '').toLowerCase()
+  const defG = Number(food?.gramsPerServing) > 0
+    ? Number(food.gramsPerServing)
+    : parseGramsFromServing(food?.serving, 100)
+  if (cat === 'oil' || cat === 'nut' || defG <= 25) return [5, 10, 15, 30]
+  if (cat === 'supplement' || defG <= 50) return [15, 30, 50, 100]
+  if (cat === 'beverage' || defG >= 200) return [100, 150, 200, 250]
+  return [50, 100, 150, 200]
+}
+
+/** Suggests the most likely meal slot based on local time of day. */
+export function suggestMealForTime(date = new Date()) {
+  const d = date instanceof Date ? date : new Date(date)
+  const h = Number.isNaN(d.getTime()) ? 12 : d.getHours()
+  if (h >= 5 && h < 11) return 'breakfast'
+  if (h >= 11 && h < 16) return 'lunch'
+  if (h >= 16 && h < 21) return 'dinner'
+  return 'snacks'
+}
+
 /** Normalized daily calorie & macro targets from state `S` (tolerant of missing/partial keys). */
 export function nutritionGoalsOf(S) {
   const raw = isMap(S?.nutritionGoals) ? S.nutritionGoals : {}
@@ -146,7 +257,24 @@ export function normalizeMealEntry(raw) {
   return out
 }
 
-/** Normalized day record `{ meals: { breakfast, lunch, dinner, snacks }, _ts }` for `dateISO`. */
+/** Normalized wellness record `{ sleepHours?, sleepQuality?, steps?, activeMin?, energy? }`, or null when empty. */
+export function normalizeWellness(raw) {
+  if (!isMap(raw)) return null
+  const out = {}
+  const sh = Number(raw.sleepHours)
+  if (Number.isFinite(sh) && sh > 0) out.sleepHours = round1(Math.min(24, Math.max(0.5, sh)))
+  const sq = Number(raw.sleepQuality)
+  if (Number.isFinite(sq) && sq >= 1 && sq <= 5) out.sleepQuality = Math.round(sq)
+  const st = Number(raw.steps)
+  if (Number.isFinite(st) && st > 0) out.steps = Math.round(Math.min(200000, st))
+  const am = Number(raw.activeMin)
+  if (Number.isFinite(am) && am > 0) out.activeMin = Math.round(Math.min(1440, am))
+  const en = Number(raw.energy)
+  if (Number.isFinite(en) && en >= 1 && en <= 5) out.energy = Math.round(en)
+  return Object.keys(out).length > 0 ? out : null
+}
+
+/** Normalized day record `{ meals: { breakfast, lunch, dinner, snacks }, _ts, waterMl?, wellness? }` for `dateISO`. */
 export function nutritionDay(S, dateISO) {
   const logs = isMap(S?.nutritionLogs) ? S.nutritionLogs : {}
   const raw = ISO.test(String(dateISO || '')) && isMap(logs[dateISO]) ? logs[dateISO] : null
@@ -157,7 +285,67 @@ export function nutritionDay(S, dateISO) {
       meals[m] = raw.meals[m].map(normalizeMealEntry).filter(Boolean)
     }
   }
-  return { meals, _ts: Number(raw?._ts) || 0 }
+  const waterMl = cleanKcal(raw?.waterMl, 0)
+  const wellness = normalizeWellness(raw?.wellness)
+  const out = { meals, _ts: Number(raw?._ts) || 0 }
+  if (waterMl > 0) out.waterMl = waterMl
+  if (wellness) out.wellness = wellness
+  return out
+}
+
+/** Daily sleep & activity wellness metrics for `dateISO` (nulls when unlogged). */
+export function wellnessOfDay(S, dateISO) {
+  const logs = isMap(S?.nutritionLogs) ? S.nutritionLogs : {}
+  const raw = ISO.test(String(dateISO || '')) && isMap(logs[dateISO]) ? logs[dateISO] : null
+  const w = normalizeWellness(raw?.wellness)
+  return {
+    sleepHours: w?.sleepHours ?? null,
+    sleepQuality: w?.sleepQuality ?? null,
+    steps: w?.steps ?? null,
+    activeMin: w?.activeMin ?? null,
+    energy: w?.energy ?? null,
+  }
+}
+
+/** Updates one or more daily sleep/activity wellness fields on `dateISO` (`0`/`null`/`''` clears) and stamps `_ts`. */
+export function setDayWellness(s, dateISO, patch, now = Date.now()) {
+  if (!isMap(s) || !ISO.test(String(dateISO || '')) || !isMap(patch)) return null
+  if (!isMap(s.nutritionLogs)) s.nutritionLogs = {}
+  const day = nutritionDay(s, dateISO)
+  const merged = { ...(day.wellness || {}) }
+  for (const k of ['sleepHours', 'sleepQuality', 'steps', 'activeMin', 'energy']) {
+    if (!Object.prototype.hasOwnProperty.call(patch, k)) continue
+    const v = patch[k]
+    if (v === null || v === undefined || v === '' || Number(v) <= 0) delete merged[k]
+    else merged[k] = Number(v)
+  }
+  const next = normalizeWellness(merged)
+  if (next) day.wellness = next
+  else delete day.wellness
+  day._ts = Math.max(Number(now) || 0, day._ts + 1)
+  s.nutritionLogs[dateISO] = day
+  return next
+}
+
+/** Water intake (in ml) logged on `dateISO`. */
+export function waterOfDay(S, dateISO) {
+  const logs = isMap(S?.nutritionLogs) ? S.nutritionLogs : {}
+  const raw = ISO.test(String(dateISO || '')) && isMap(logs[dateISO]) ? logs[dateISO] : null
+  return cleanKcal(raw?.waterMl, 0)
+}
+
+/** Increments or decrements water intake (in ml, clamped 0..20000) on `dateISO` and stamps `_ts`. */
+export function addWater(s, dateISO, deltaMl, now = Date.now()) {
+  if (!isMap(s) || !ISO.test(String(dateISO || ''))) return 0
+  if (!isMap(s.nutritionLogs)) s.nutritionLogs = {}
+  const day = nutritionDay(s, dateISO)
+  const cur = cleanKcal(day.waterMl, 0)
+  const next = Math.max(0, Math.min(20000, Math.round(cur + (Number(deltaMl) || 0))))
+  if (next > 0) day.waterMl = next
+  else delete day.waterMl
+  day._ts = Math.max(Number(now) || 0, day._ts + 1)
+  s.nutritionLogs[dateISO] = day
+  return next
 }
 
 /** Whether a day record (`{ meals }`) carries at least one logged food item. */
@@ -166,12 +354,15 @@ export function hasLoggedMeals(day) {
   return MEAL_TYPES.some(m => Array.isArray(day.meals[m]) && day.meals[m].some(e => normalizeMealEntry(e) != null))
 }
 
-/** Whether state `S` holds any custom foods or logged nutrition entries (for `useStore` `hasData`). */
+/** Whether state `S` holds any custom foods, meal templates, or logged nutrition entries (for `useStore` `hasData`). */
 export function hasNutritionData(S) {
   if (!isMap(S)) return false
   if (Array.isArray(S.customFoods) && S.customFoods.length > 0) return true
+  if (Array.isArray(S.mealTemplates) && S.mealTemplates.length > 0) return true
   if (!isMap(S.nutritionLogs)) return false
-  return Object.values(S.nutritionLogs).some(hasLoggedMeals)
+  return Object.values(S.nutritionLogs).some(
+    d => hasLoggedMeals(d) || cleanKcal(d?.waterMl, 0) > 0 || normalizeWellness(d?.wellness) != null
+  )
 }
 
 /** Summed `{ kcal, protein, carbs, fat }` for one meal's entries array. */
@@ -245,7 +436,7 @@ export function normalizeCustomFood(raw) {
   if (!name) return null
   const serving = typeof raw.serving === 'string' ? raw.serving.trim().slice(0, SERVING_MAX) : ''
   const id = raw.id != null && String(raw.id).trim() ? String(raw.id).trim() : uid()
-  return {
+  const out = {
     id,
     name,
     serving,
@@ -256,6 +447,25 @@ export function normalizeCustomFood(raw) {
     fav: Boolean(raw.fav),
     _ts: Number(raw._ts) || 0,
   }
+  if (typeof raw.barcode === 'string' && raw.barcode.trim()) {
+    out.barcode = raw.barcode.trim().slice(0, 64)
+  }
+  if (typeof raw.brand === 'string' && raw.brand.trim()) {
+    out.brand = raw.brand.trim().slice(0, 80)
+  }
+  const gps = Number(raw.gramsPerServing)
+  if (Number.isFinite(gps) && gps > 0) {
+    out.gramsPerServing = round1(Math.min(gps, NUTRITION_NUM_MAX))
+  }
+  if (isMap(raw.per100g)) {
+    out.per100g = {
+      kcal: cleanKcal(raw.per100g.kcal),
+      protein: cleanMacro(raw.per100g.protein),
+      carbs: cleanMacro(raw.per100g.carbs),
+      fat: cleanMacro(raw.per100g.fat),
+    }
+  }
+  return out
 }
 
 /** Clean list of saved custom foods from state `S`. */
@@ -495,6 +705,188 @@ export function recentFoodsFromLogs(S, limit = 15) {
     }
   }
   return out
+}
+
+/** Counts how often each food (by `foodId` and folded name) has been logged across `S.nutritionLogs`. */
+export function foodFrequencyMap(S) {
+  const counts = new Map()
+  if (!isMap(S?.nutritionLogs)) return counts
+  for (const raw of Object.values(S.nutritionLogs)) {
+    if (!isMap(raw?.meals)) continue
+    for (const m of MEAL_TYPES) {
+      const items = Array.isArray(raw.meals[m]) ? raw.meals[m] : []
+      for (const item of items) {
+        const it = normalizeMealEntry(item)
+        if (!it) continue
+        if (it.foodId) counts.set(it.foodId, (counts.get(it.foodId) || 0) + 1)
+        if (it.name) {
+          const nk = foldTurkish(it.name)
+          counts.set(nk, (counts.get(nk) || 0) + 1)
+        }
+      }
+    }
+  }
+  return counts
+}
+
+/** Returns most frequently logged foods for a specific meal slot (`breakfast`/`lunch`/`dinner`/`snacks`). */
+export function frequentFoodsForMeal(S, meal, limit = 6) {
+  if (!isMap(S?.nutritionLogs) || !(limit > 0)) return []
+  const mealKey = MEAL_TYPES.includes(meal) ? meal : 'snacks'
+  const dates = Object.keys(S.nutritionLogs).filter(k => ISO.test(k)).sort().reverse()
+  const byKey = new Map()
+  for (const d of dates) {
+    const items = Array.isArray(S.nutritionLogs[d]?.meals?.[mealKey]) ? S.nutritionLogs[d].meals[mealKey] : []
+    for (let i = items.length - 1; i >= 0; i--) {
+      const it = normalizeMealEntry(items[i])
+      if (!it || !it.name) continue
+      const key = it.foodId ? `id:${it.foodId}` : `n:${foldTurkish(it.name)}`
+      const totalG = entryTotalGrams(it)
+      const p100 = per100gOfFood({
+        ...it,
+        gramsPerServing: totalG || 100,
+      })
+      const existing = byKey.get(key)
+      if (existing) {
+        existing.count += 1
+      } else {
+        const g = totalG || 100
+        const ratio = g / 100
+        byKey.set(key, {
+          count: 1,
+          lastAt: it.at || 0,
+          food: {
+            ...(it.foodId ? { id: it.foodId, foodId: it.foodId } : {}),
+            name: it.name,
+            serving: totalG ? `${totalG} g` : it.serving,
+            gramsPerServing: totalG || 100,
+            per100g: p100,
+            kcal: cleanKcal(p100.kcal * ratio),
+            protein: cleanMacro(p100.protein * ratio),
+            carbs: cleanMacro(p100.carbs * ratio),
+            fat: cleanMacro(p100.fat * ratio),
+          },
+        })
+      }
+    }
+  }
+  return [...byKey.values()]
+    .sort((a, b) => (b.count - a.count) || (b.lastAt - a.lastAt))
+    .slice(0, limit)
+    .map(x => x.food)
+}
+
+/** Sorted (newest first) ISO dates in `S.nutritionLogs` that have at least one logged meal. */
+export function loggedDatesOf(S) {
+  if (!isMap(S?.nutritionLogs)) return []
+  return Object.keys(S.nutritionLogs)
+    .filter(k => ISO.test(k) && hasLoggedMeals(S.nutritionLogs[k]))
+    .sort()
+    .reverse()
+}
+
+/** Normalized meal template `{ id, name, items, _ts }`, or null if unnamed / empty. */
+export function normalizeMealTemplate(raw) {
+  if (!isMap(raw)) return null
+  const name = typeof raw.name === 'string' ? raw.name.trim().slice(0, FOOD_NAME_MAX) : ''
+  if (!name) return null
+  const rawItems = Array.isArray(raw.items) ? raw.items : []
+  const items = rawItems
+    .map(it => {
+      const clean = normalizeMealEntry(it)
+      if (!clean) return null
+      const g = entryTotalGrams(clean)
+      const out = {
+        name: clean.name,
+        serving: g ? `${g} g` : clean.serving,
+        grams: g || 100,
+        kcal: clean.kcal,
+        protein: clean.protein,
+        carbs: clean.carbs,
+        fat: clean.fat,
+      }
+      if (clean.foodId) out.foodId = clean.foodId
+      if (isMap(it?.per100g)) {
+        out.per100g = {
+          kcal: cleanKcal(it.per100g.kcal),
+          protein: cleanMacro(it.per100g.protein),
+          carbs: cleanMacro(it.per100g.carbs),
+          fat: cleanMacro(it.per100g.fat),
+        }
+      }
+      return out
+    })
+    .filter(Boolean)
+  if (!items.length) return null
+  const id = raw.id != null && String(raw.id).trim() ? String(raw.id).trim() : uid()
+  return { id, name, items, _ts: Number(raw._ts) || 0 }
+}
+
+/** Saved meal templates sorted newest `_ts` first. */
+export function mealTemplatesOf(S) {
+  if (!Array.isArray(S?.mealTemplates)) return []
+  return S.mealTemplates
+    .map(normalizeMealTemplate)
+    .filter(Boolean)
+    .sort((a, b) => (b._ts || 0) - (a._ts || 0))
+}
+
+/** Creates or updates a meal template in `s.mealTemplates` (preserving sync `_f`/`_u` metadata). */
+export function upsertMealTemplate(s, tpl, now = Date.now()) {
+  if (!isMap(s) || !isMap(tpl)) return null
+  if (!Array.isArray(s.mealTemplates)) s.mealTemplates = []
+  const wantId = tpl.id != null && String(tpl.id).trim() ? String(tpl.id).trim() : null
+  const idx = wantId ? s.mealTemplates.findIndex(x => x && String(x.id) === wantId) : -1
+  if (idx >= 0) {
+    const prev = s.mealTemplates[idx]
+    const ts = Math.max(Number(now) || 0, (Number(prev?._ts) || 0) + 1)
+    const clean = normalizeMealTemplate({ ...prev, ...tpl, id: prev.id, _ts: ts })
+    if (!clean) return null
+    const merged = {
+      ...(isMap(prev._f) ? { _f: prev._f } : {}),
+      ...(isMap(prev._u) ? { _u: prev._u } : {}),
+      ...clean,
+    }
+    s.mealTemplates[idx] = merged
+    return normalizeMealTemplate(merged)
+  }
+  const clean = normalizeMealTemplate({ ...tpl, id: wantId || uid(), _ts: Math.max(Number(now) || 0, 1) })
+  if (!clean) return null
+  s.mealTemplates.unshift(clean)
+  return clean
+}
+
+/** Removes a meal template by id and returns the removed normalized template. */
+export function removeMealTemplate(s, tplId) {
+  if (!isMap(s) || !Array.isArray(s.mealTemplates) || tplId == null) return null
+  const id = String(tplId)
+  const idx = s.mealTemplates.findIndex(x => x && String(x.id) === id)
+  if (idx < 0) return null
+  const [removed] = s.mealTemplates.splice(idx, 1)
+  return normalizeMealTemplate(removed) || removed
+}
+
+/** Logs every item in a saved meal template into `dateISO` / `meal` with clean gram servings. */
+export function logMealTemplate(s, dateISO, meal, tpl, now = Date.now()) {
+  if (!isMap(s) || !ISO.test(String(dateISO || '')) || !isMap(tpl)) return []
+  const items = Array.isArray(tpl.items) ? tpl.items : []
+  const added = []
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i]
+    const g = Number(it.grams) > 0 ? Number(it.grams) : parseGramsFromServing(it.serving, null)
+    const entry = addMealEntry(s, dateISO, meal, {
+      name: it.name,
+      serving: g ? `${g} g` : (it.serving || ''),
+      qty: 1,
+      kcal: it.kcal,
+      protein: it.protein,
+      carbs: it.carbs,
+      fat: it.fat,
+      ...(it.foodId ? { foodId: it.foodId } : {}),
+    }, (Number(now) || Date.now()) + i)
+    if (entry) added.push(entry)
+  }
+  return added
 }
 
 /**

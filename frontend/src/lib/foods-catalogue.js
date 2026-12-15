@@ -4,42 +4,71 @@
  */
 
 import defaultFoods from "./default_foods.json";
+import { foldTurkish } from "./nutrition.js";
 
+export { foldTurkish };
 export const BUILTIN_FOODS = Object.freeze(defaultFoods);
 
-export function searchBuiltinFoods(query, lang = "tr", limit = 16) {
-  const q = String(query || "").trim().toLowerCase();
-  if (!q) {
-    return BUILTIN_FOODS.slice(0, limit).map(item => {
-      if (lang === "en" && item.nameEn) {
-        return { ...item, name: item.nameEn, nameTr: item.name };
-      }
-      return item;
-    });
+export const FOOD_CATEGORIES = Object.freeze([
+  "all",
+  "meat",
+  "fish",
+  "dairy",
+  "grain",
+  "legume",
+  "vegetable",
+  "fruit",
+  "nut",
+  "oil",
+  "dish",
+  "supplement",
+  "beverage",
+  "other",
+]);
+
+function freqBonusFor(item, freqMap) {
+  if (!freqMap) return 0;
+  const get = key => (freqMap instanceof Map ? freqMap.get(key) : freqMap[key]) || 0;
+  const byId = item.id ? get(item.id) : 0;
+  const byName = get(foldTurkish(item.name));
+  const byEn = item.nameEn ? get(foldTurkish(item.nameEn)) : 0;
+  const count = Math.max(byId, byName, byEn);
+  return count > 0 ? Math.min(60, count * 12) : 0;
+}
+
+function localizeItem(item, lang) {
+  if (lang === "en" && item.nameEn) {
+    return { ...item, name: item.nameEn, nameTr: item.name };
   }
-  const qNorm = q
-    .replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u")
-    .replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c");
+  return item;
+}
+
+export function searchBuiltinFoods(query, lang = "tr", limit = 16, opts = {}) {
+  const category = opts?.category && opts.category !== "all" ? opts.category : null;
+  const freqMap = opts?.freqMap || null;
+  const pool = category ? BUILTIN_FOODS.filter(item => item.category === category) : BUILTIN_FOODS;
+
+  const qNorm = foldTurkish(String(query || "").trim());
+  if (!qNorm) {
+    const list = freqMap
+      ? [...pool].sort((a, b) => freqBonusFor(b, freqMap) - freqBonusFor(a, freqMap))
+      : pool;
+    return list.slice(0, limit).map(item => localizeItem(item, lang));
+  }
 
   const queryTokens = qNorm.split(/\s+/).filter(Boolean);
   const wantsRaw = queryTokens.some(t => t === "cig" || t === "raw");
 
   const scored = [];
-  for (const item of BUILTIN_FOODS) {
-    const nameTr = item.name.toLowerCase();
-    const nameEn = (item.nameEn || "").toLowerCase();
-    const nameNorm = nameTr
-      .replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u")
-      .replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c");
-    const nameEnNorm = nameEn
-      .replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u")
-      .replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c");
-
-    const allTags = (item.tags || []).map(t => t.toLowerCase()
-      .replace(/ı/g, "i").replace(/ğ/g, "g").replace(/ü/g, "u")
-      .replace(/ş/g, "s").replace(/ö/g, "o").replace(/ç/g, "c")
-    );
-    const isItemRaw = nameNorm.includes("cig") || nameEnNorm.includes("raw") || allTags.includes("cig") || allTags.includes("raw");
+  for (const item of pool) {
+    const nameNorm = foldTurkish(item.name);
+    const nameEnNorm = foldTurkish(item.nameEn || "");
+    const allTags = (item.tags || []).map(foldTurkish);
+    const isItemRaw =
+      nameNorm.includes("cig") ||
+      nameEnNorm.includes("raw") ||
+      allTags.includes("cig") ||
+      allTags.includes("raw");
 
     let score = 0;
     if (nameNorm === qNorm || nameEnNorm === qNorm) {
@@ -50,8 +79,8 @@ export function searchBuiltinFoods(query, lang = "tr", limit = 16) {
       score += 80;
     }
 
-    const tokensMatched = queryTokens.filter(t => 
-      nameNorm.includes(t) || nameEnNorm.includes(t) || allTags.some(tag => tag.includes(t))
+    const tokensMatched = queryTokens.filter(
+      t => nameNorm.includes(t) || nameEnNorm.includes(t) || allTags.some(tag => tag.includes(t))
     ).length;
 
     if (tokensMatched === queryTokens.length) {
@@ -59,6 +88,8 @@ export function searchBuiltinFoods(query, lang = "tr", limit = 16) {
     } else if (tokensMatched > 0) {
       score += 25 * tokensMatched;
     }
+
+    if (score === 0) continue;
 
     // Significant boost if user asked for raw/cig items specifically
     if (wantsRaw && isItemRaw) {
@@ -72,18 +103,10 @@ export function searchBuiltinFoods(query, lang = "tr", limit = 16) {
       score += 30;
     }
 
-    if (score > 0) scored.push({ item, score });
+    score += freqBonusFor(item, freqMap);
+    scored.push({ item, score });
   }
 
   scored.sort((a, b) => b.score - a.score || a.item.name.localeCompare(b.item.name));
-  return scored.slice(0, limit).map(s => {
-    if (lang === "en" && s.item.nameEn) {
-      return {
-        ...s.item,
-        name: s.item.nameEn,
-        nameTr: s.item.name,
-      };
-    }
-    return s.item;
-  });
+  return scored.slice(0, limit).map(s => localizeItem(s.item, lang));
 }

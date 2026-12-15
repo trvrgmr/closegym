@@ -23,8 +23,6 @@ import { appBase } from '../lib/app-base.js'
 import { linkTokenFromSearch, stripLinkFromUrl } from '../lib/device-link.js'
 import { loadRemote, chooseLocal, forgetRemote, connect, normalizeServerUrl, renewToken } from '../lib/remote.js'
 import { loadCfAccess } from '../lib/cf-access.js'
-import { loadCoachDevice, saveCoachDevice, coachDeviceSettings } from '../lib/coach-device.js'
-import { initCoachSchedule } from '../lib/coach-schedule.js'
 import { RTL_LANGS } from '../lib/i18n-core.js'
 import { DEFAULT_TEMPLATE_ID } from '../lib/structuralBalanceTemplates.js'
 import { DEFAULT_NUTRITION_GOALS, hasNutritionData } from '../lib/nutrition.js'
@@ -283,6 +281,7 @@ export const DEF = {
   nutritionGoals: { ...DEFAULT_NUTRITION_GOALS },
   nutritionLogs: {},
   customFoods: [],
+  mealTemplates: [],
 }
 const clone = o => JSON.parse(JSON.stringify(o))
 
@@ -410,12 +409,7 @@ export const useStore = create((set, get) => {
   let mirrorQ = Promise.resolve()   // phone: the file mirror's writes, one after the other (saveMirror)
   // The write of the saved copy this tab last read or made, and whose copy it was (joinSaved).
   let seenWid = (() => { try { return localStorage.getItem(WID_KEY) } catch { return null } })()
-  // The tour's practice workout (components/Tour.jsx): while it runs the store shows a copy with a
-  // sample session in it, and nothing of that copy is written anywhere: not to storage, not to the
-  // phone's file, not to the server. `real` is the copy it stands in for, untouched, and comes back
-  // as it was. Syncing waits meanwhile (a pull landing in the copy would be lost with it).
-  let sandbox = null       // { real, owesPush }
-  const live = () => (sandbox ? sandbox.real : get().S)
+  const live = () => get().S
   let seenOwner = (() => { try { return localStorage.getItem('gym_owner') } catch { return null } })()
   // Another tab signed in or out under this one (the gym_owner storage event below): what this
   // tab holds is no copy of the new owner's, so it writes nothing until it has taken that owner's
@@ -556,8 +550,6 @@ export const useStore = create((set, get) => {
   }
 
   initReminderSync(() => get().S)
-  // A phone with its own Coach key runs its automatic reviews itself, while the app is open.
-  initCoachSchedule(() => get())
   // What it reads back from the health hub (heart rate, weigh-ins) goes in as any change does.
   initHealthSync(() => get().S, fn => get().update(fn))
 
@@ -649,7 +641,6 @@ export const useStore = create((set, get) => {
     return true
   }
   const persist = (S, push = true, stamp = true) => {
-    if (sandbox) { set({ S }); return }
     if (refuseStale(S)) return
     const { base, owed } = metaOf()   // the copy being replaced; the new one stands where it stood
     const joined = joinSaved(S, get()?.S)
@@ -726,7 +717,6 @@ export const useStore = create((set, get) => {
   // server is pushed on the same occasion. A phone that sat in a pocket all afternoon and a
   // desktop tab left open all week used to show, and then push, whatever they last had.
   const checkRev = async (force = false) => {
-    if (sandbox) return
     if (!get().user || !get().ready || document.visibilityState === 'hidden') return
     if (!force && Date.now() - lastCheck < CHECK_MIN_MS) return
     lastCheck = Date.now()
@@ -893,7 +883,6 @@ export const useStore = create((set, get) => {
     if (e.key !== 'gym_owner') return
     const owner = readOwner()
     if (owner === seenOwner) return
-    if (sandbox) get().leaveTourSandbox()
     clearTimeout(pushTm)
     pushTm = null
     // A guest's workout running here went along with the sign-in in the other tab (it joined this
@@ -983,7 +972,6 @@ export const useStore = create((set, get) => {
     if (u && readOwner() === u.id && readWidOwner() !== u.id) persist(get().S, false, false)
   }
   const syncFromSaved = () => {
-    if (sandbox) return
     if (handedOver) { takeSaved(); return }
     const wid = readWid()
     if (wid === seenWid || !savedIsMine()) return
@@ -1415,39 +1403,9 @@ export const useStore = create((set, get) => {
     // once-per-device record (lib/onboarding-perms.js).
     permSteps: false,
     finishPermSteps() { set({ permSteps: false }) },
-    // The tour's practice workout (see `sandbox` above). `mut` prepares the stand-in copy; what
-    // the screens then change in it lasts until leaveTourSandbox, and not a moment longer.
-    tourSandbox: false,
-    enterTourSandbox(mut) {
-      if (sandbox) return
-      // A change still waiting in the debounce goes once the tour hands the real copy back.
-      sandbox = { real: get().S, owesPush: !!pushTm }
-      clearTimeout(pushTm)
-      pushTm = null
-      const S = clone(sandbox.real)
-      mut?.(S)
-      set({ S, tourSandbox: true })
-    },
-    leaveTourSandbox() {
-      if (!sandbox) return
-      const { real, owesPush } = sandbox
-      sandbox = null
-      set({ S: real, tourSandbox: false })
-      registerCustom(real.customEx)
-      // What waited meanwhile: another tab's save, the server's news, a push owed from before.
-      syncFromSaved()
-      if (owesPush && get().user && get().ready) { clearTimeout(pushTm); pushTm = setTimeout(() => get().pushState(), 1500) }
-      checkRev(true)
-    },
     // A one-time device-link code this page was opened with (?link=, #95), until it is redeemed.
     // Never persisted: the code is good for minutes and belongs to this one visit.
     linkCode: null,
-    // Mobile build only: how the Coach runs on this phone — { mode: 'off'|'server'|'byok',
-    // provider, model, baseUrl } from lib/coach-device.js. Never the key, never a proposal.
-    coachLocal: null,
-    async setCoachLocal(patch) {
-      set({ coachLocal: coachDeviceSettings(await saveCoachDevice(patch)) })
-    },
 
     // Mutate a draft of S via producer fn, then persist + schedule sync. Every routine the change
     // touched carries the time of it, for a conflict to keep the version edited last.
@@ -1746,7 +1704,6 @@ export const useStore = create((set, get) => {
     // before signing out knows the last change is on the server.
     async pushState() {
       if (!get().user) return
-      if (sandbox) { sandbox.owesPush = true; return }
       clearTimeout(pushTm)
       pushTm = null
       if (adoptHold) return   // the sign-in has not decided what this copy is yet (adoptProfile)
@@ -1762,7 +1719,6 @@ export const useStore = create((set, get) => {
     // and the push itself is what catches a conflict.
     async pullState() {
       if (adoptHold) return   // as pushState: adoptProfile reads the server itself
-      if (sandbox) return
       if (pulling) return pulling
       pulling = (async () => {
         try {
@@ -2036,7 +1992,6 @@ export const useStore = create((set, get) => {
         const remote = await loadRemote()
         // Before the first request: a server behind Cloudflare Access answers nothing without it.
         await loadCfAccess({ pairedBase: remote?.mode === 'remote' ? remote.base : '' })
-        set({ coachLocal: coachDeviceSettings(await loadCoachDevice()) })
         if (remote?.mode === 'remote') {
           setRemoteAuth(remote.base, remote.token)
           pairedBase = remote.base || null
@@ -2112,6 +2067,22 @@ export const useStore = create((set, get) => {
         get().setGuest(true)
         finishBoot()
         return
+      }
+      // Dev-only one-click 3-month realistic test seed (?seed=test): stripped from prod builds.
+      if (import.meta.env.DEV && typeof window !== 'undefined') {
+        const sp = new URLSearchParams(window.location.search)
+        if (sp.get('seed') === 'test') {
+          const { buildRealisticTestState } = await import('../lib/testSeed.js')
+          markOwed(false)
+          const seeded = Object.assign(clone(DEF), buildRealisticTestState())
+          persist(seeded, false)
+          get().setGuest(true)
+          sp.delete('seed')
+          const cleanUrl = window.location.pathname + (sp.toString() ? '?' + sp.toString() : '') + window.location.hash
+          window.history.replaceState(null, '', cleanUrl)
+          finishBoot()
+          return
+        }
       }
       // Opened from a device-link QR code (#95): the code comes off the address at once — a reload,
       // a bookmark or a shared screenshot of the address bar must not carry it around — and waits
