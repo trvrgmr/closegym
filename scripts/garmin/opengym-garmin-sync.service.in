@@ -1,0 +1,13 @@
+[Unit]
+Description=openGym Garmin Connect biometric sync
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/opengym-garmin/env
+ExecStart=@PYTHON_BIN@ @SYNC_SCRIPT@ --days @DAYS@ --wait-api 60
+Nice=19
+IOSchedulingClass=idle
+CPUQuota=20%
+NoNewPrivileges=true

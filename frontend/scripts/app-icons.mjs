@@ -18,7 +18,7 @@
  *
  * Usage: node scripts/app-icons.mjs            write everything
  *        node scripts/app-icons.mjs --check    exit 1 when a committed file differs from a fresh draw */
-import { deflateSync } from 'node:zlib'
+import { deflateSync, inflateSync } from 'node:zlib'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -284,6 +284,40 @@ ${colors.join('\n')}
   return out
 }
 
+const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+
+function parsePngChunks(buf) {
+  if (buf.length < 8 || !buf.subarray(0, 8).equals(PNG_SIG)) return null
+  let ihdr = null
+  const idat = []
+  let pos = 8
+  while (pos + 12 <= buf.length) {
+    const len = buf.readUInt32BE(pos)
+    const type = buf.subarray(pos + 4, pos + 8).toString('ascii')
+    const dataEnd = pos + 8 + len
+    if (dataEnd + 4 > buf.length) return null
+    const data = buf.subarray(pos + 8, dataEnd)
+    if (type === 'IHDR') ihdr = data
+    else if (type === 'IDAT') idat.push(data)
+    pos = dataEnd + 4
+    if (type === 'IEND') break
+  }
+  return ihdr && idat.length ? { ihdr, idat: Buffer.concat(idat) } : null
+}
+
+/** True when two buffers are byte-identical, or two PNGs decode to identical header & pixels (tolerating zlib-ng vs zlib deflate bytes). */
+export function samePngPixels(a, b) {
+  if (a.equals(b)) return true
+  const pa = parsePngChunks(a)
+  const pb = parsePngChunks(b)
+  if (!pa || !pb || !pa.ihdr.equals(pb.ihdr)) return false
+  try {
+    return inflateSync(pa.idat).equals(inflateSync(pb.idat))
+  } catch {
+    return false
+  }
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const check = process.argv.includes('--check')
   const bad = []
@@ -292,7 +326,9 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
     const body = make()
     const buf = Buffer.isBuffer(body) ? body : Buffer.from(body)
     if (check) {
-      if (!existsSync(p) || !readFileSync(p).equals(buf)) bad.push(rel)
+      if (!existsSync(p)) { bad.push(rel); continue }
+      const disk = readFileSync(p)
+      if (rel.endsWith('.png') ? !samePngPixels(disk, buf) : !disk.equals(buf)) bad.push(rel)
       continue
     }
     mkdirSync(dirname(p), { recursive: true })

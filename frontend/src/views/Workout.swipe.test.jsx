@@ -387,7 +387,7 @@ describe('the swipe panes’ words', () => {
   // QA 10-06: the Copy pane used the noun a copied routine is named with ("Kopie", "Copie").
   const packs = import.meta.glob('../locales/*.js', { eager: true, import: 'default' })
   it('the copy pane says the verb in every pack where the noun is another word', () => {
-    const verb = { de: 'Kopieren', fr: 'Copier', es: 'Copiar', pt: 'Copiar', pl: 'Kopiuj', ru: 'Копировать', uk: 'Копіювати', tr: 'Kopyala' }
+    const verb = { de: 'Kopieren', fr: 'Copier', es: 'Copiar', pt: 'Copiar', pl: 'Kopiuj', ru: 'Копировать', uk: 'Копіювати', tr: 'Seti kopyala' }
     for (const [lang, want] of Object.entries(verb)) expect(packs[`../locales/${lang}.js`]['Copy set'], lang).toBe(want)
     for (const [path, pack] of Object.entries(packs)) if (!/(ar|hi|it)\.js$/.test(path) && pack['Copy set']) expect(pack['Copy set'], path).not.toBe(pack.Copy)
   })

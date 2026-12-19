@@ -53,7 +53,7 @@ const S = () => useStore.getState().S
 describe('the in-workout settings sheet', () => {
   it('has the rows people change at the gym, then All settings', () => {
     expect([...host.querySelectorAll('.lrow-t')].map(e => e.textContent)).toEqual([
-      'Rest timer', 'Play a sound', 'Vibrate', 'Flash the screen', 'Keep screen awake',
+      'Rest timer', 'Play a sound', 'Vibrate', 'Keep screen awake',
       'Layout', 'Effort per set', 'Swipe actions', 'Exercise animations', 'All settings',
     ])
     expect(row('Rest timer').querySelector('.lrow-v').textContent).toBe('1:30')
@@ -64,11 +64,10 @@ describe('the in-workout settings sheet', () => {
   it('writes the same fields as Settings', () => {
     act(() => row('Play a sound').querySelector('[role=switch]').click())
     act(() => row('Vibrate').querySelector('[role=switch]').click())
-    act(() => row('Flash the screen').querySelector('[role=switch]').click())
     act(() => row('Keep screen awake').querySelector('[role=switch]').click())
     act(() => [...row('Effort per set').querySelectorAll('button')].find(b => b.textContent === 'RIR').click())
     act(() => [...row('Exercise animations').querySelectorAll('button')].find(b => b.textContent === 'Small').click())
-    expect(S()).toMatchObject({ sound: true, vibrate: false, timerFlash: true, keepAwake: false, effort: 'rir', gifSize: 'mini' })
+    expect(S()).toMatchObject({ sound: true, vibrate: false, keepAwake: false, effort: 'rir', gifSize: 'mini' })
   })
 
   it('shows this session’s layout, and a pick here is saved and replaces it', () => {

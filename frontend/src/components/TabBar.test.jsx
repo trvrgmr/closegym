@@ -124,8 +124,8 @@ describe('the tab icons and labels', () => {
 describe('the tab a screen without its own lights', () => {
   const lit = () => tabs().filter(b => b.classList.contains('on')).map(b => b.textContent)
   it.each([
-    ['/history', 'Stats'], ['/structural-balance', 'Stats'], ['/progress-photos', 'Stats'], ['/measurements', 'Stats'],
-    ['/settings', 'Home'], ['/settings/units', 'Home'], ['/checkin', 'Home'], ['/muscles', 'Plan'], ['/library', 'Plan'],
+    ['/history', 'Stats'], ['/structural-balance', 'Stats'], ['/measurements', 'Stats'],
+    ['/settings', 'Home'], ['/settings/units', 'Home'], ['/health', 'Home'], ['/muscles', 'Plan'], ['/library', 'Plan'],
     ['/nutrition', 'Nutrition'], ['/nutrition-goals', 'Nutrition'],
   ])('%s lights %s', (pathname, tab) => {
     where.loc = { pathname }

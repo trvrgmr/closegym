@@ -10,7 +10,7 @@ import { MOBILE } from './mobile.js'
 import { APK_VARIANTS, APK_VARIANT } from './apk-variant.js'
 import { UPDATE_CONFIG } from '../services/updateService.js'
 
-const DEFAULT_REPO = 'trvrgmr/openGym'
+const DEFAULT_REPO = 'trvrgmr/closegym'
 export const REPO = (UPDATE_CONFIG?.GITHUB_OWNER && UPDATE_CONFIG?.GITHUB_REPO && UPDATE_CONFIG.GITHUB_OWNER !== 'GITHUB_KULLANICI_ADIN' && UPDATE_CONFIG.GITHUB_REPO !== 'REPO_ADIN')
   ? `${UPDATE_CONFIG.GITHUB_OWNER}/${UPDATE_CONFIG.GITHUB_REPO}`
   : DEFAULT_REPO

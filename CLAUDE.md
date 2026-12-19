@@ -26,8 +26,8 @@ api/        Backend: server.js (plain node:http) plus small testable modules bes
 web/        Multi-stage Dockerfile (builds frontend, adds catalogue/media, serves with nginx) and
             nginx.conf.template (serves the app, proxies /api).
 catalogue/  The exercise database: exercises/<id>.json, i18n/, licensed 180 px media/.
-mcp/        Optional stdio MCP server: reads DATA_DIR, and its one write tool (log_workout)
-            saves through the api. Not in the Docker build.
+mcp/        Optional stdio MCP server: reads DATA_DIR, and its 4 write tools (`log_workout`,
+            `log_nutrition`, `log_bodyweight`, `log_wellness`) save through the api. Not in the Docker build.
 scripts/    Build, CI and release helpers (scripts/README.md).
 website/    opengym.ch, plain HTML/CSS/JS, deployed separately.
 helm/, kubernetes/, contrib/nix/   Other ways to deploy.
@@ -64,13 +64,10 @@ cd frontend && npm run build:mobile   # VITE_MOBILE build + 180 px media from ca
 
 There is no linter/formatter config and no TypeScript; match the existing style by hand.
 
-GitHub (`github.com/DuarteSantos8/openGym`) is the home of the project; `.github/workflows/mirror.yml`
-pushes `main` and `v*` tags to the GitLab mirror (fast-forward only, never push or merge there).
+The upstream project lives at `github.com/DuarteSantos8/openGym` (`github.com/trvrgmr/openGym` for this custom fork; this worktree is on `test/nutrition-ai`).
 Pull requests are gated by `.github/workflows/test.yml`; `ios.yml` compiles the iPhone app on a Mac
-runner. Release packages (APK, Play bundle, App Store IPA) are built and signed on the release
-machine, never in CI (see "Exercise media" below and docs/APP_STORES.md).
-For this custom fork, Android APK builds are automated in GitHub Actions via `.github/workflows/build-apk.yml`
-with application ID `com.opengym.custom` so it installs side-by-side with original OpenGym.
+runner. Upstream release packages are built on the release machine;
+for this custom fork, Android APK builds (`com.opengym.custom`, side-by-side installable with upstream OpenGym) are automated via `.github/workflows/build-apk.yml`.
 
 ## Architecture
 
@@ -90,13 +87,22 @@ with application ID `com.opengym.custom` so it installs side-by-side with origin
   - `recovery.js` / `recovery-view.js`: the fatigue and muscle-recovery model.
   - `warmup-ramp.js` (+ `warmup-snap.js`): automatic warm-ups by load, a slot's own warm-up rows,
     rounded to the active gym (plates.js dropGrid); history.js rerampWarmups keeps them aimed.
-  - `coach-adapt.js`: applies the Coach's changes to the workout in progress (the `adapt` job).
+  - `modules.js`: the 8 active feature modules (`effort`, `plates`, `strength`, `watch`, `body`,
+    `health`, `nutrition`, `integrations`) retained after removing 8 bloat feature groups (`Tour`,
+    `CheckIn`, `GymReminder`, `GymMap`, `ProgressPhotos`, `SetVideo`, `WorkoutMedia`, legacy UI
+    Coach views `CoachChat`/`CoachIntake`/`CoachSetup`/`AdminCoach`, `TimerFlash`, seasonal/advent
+    themes, challenges/recap/streak/nudge).
   - `workout-model.js`, `supersetFlow.js`: the in-session workout state machine.
+  - `weather.js`: Home Bento weather client calling Open-Meteo forecast and geocoding endpoints directly
+    from the browser (an explicit exception to the zero-external-client-calls default when the user
+    loads or opens Weather on Home).
+  - `testSeed.js`: realistic 3-month synthetic test seed (`?seed=test`) spanning workouts,
+    nutrition logs, bodyweight, sleep, HRV/RHR, and daily steps.
   - `sync-merge.js`: the field-by-field merge behind the 409 retry (see "Sync" below).
   - `exercises.js` / `exercises-data.js`: the exercise library (5,632 catalogue exercises plus
     user-defined ones). `exercises-data.js`, `instr/`, `exercise-names/` and `exercise-desc/` are
     generated from `catalogue/` by `scripts/catalogue/build.mjs`; never edit them by hand.
-  - `api.js`: the only place that talks to the backend (`fetch` wrapper, session flows).
+  - `api.js`: the wrapper talking to the openGym backend (`fetch` wrapper, session flows).
   - Native bridges: `mobile.js` (the `MOBILE` flag, file persistence, notifications),
     `channel.js` (APK or store build), `watch-sync.js`, `widgets.js`, `health-sync.js`,
     `anim-quality.js` / `anim-packs.js` (animation sizes in the store apps).
@@ -111,28 +117,35 @@ with application ID `com.opengym.custom` so it installs side-by-side with origin
   Once values exist, the unit selector permits cm/in or kg/lb conversions within the recorded
   type; a different type needs a new field. The body CSV names a custom column with its unit,
   "Muscle ratio (%)", and the importer reads those columns back (only from our own header).
-- **Nutrition & Calorie Tracker (`views/Nutrition.jsx`, `lib/nutrition.js`, `lib/foods-catalogue.js`, `lib/food-lookup.js`)**:
+- **Nutrition, Nutrition AI & Calorie Tracker (`views/Nutrition.jsx`, `lib/nutrition.js`, `lib/nutrition-ai.js`, `lib/foods-catalogue.js`, `lib/food-lookup.js`)**:
   - Persistent state in `useStore`:
-    - `nutritionLogs`: date-keyed map (`YYYY-MM-DD`) with 4 meal buckets (`breakfast`, `lunch`, `dinner`, `snack`). Each entry holds `name`, `serving` (e.g. '100 g'), `gramsPerServing`, `servings` count, `kcal`, `protein`, `carbs`, `fat`, and optional `source` / `code`.
+    - `nutritionLogs`: date-keyed map (`YYYY-MM-DD`) with 4 meal buckets (`breakfast`, `lunch`, `dinner`, `snack`). Each entry holds `name`, `serving` / `gramsPerServing` (direct gram entry rather than fraction multiplication), `kcal`, `protein`, `carbs`, `fat`, and optional `source` / `code`.
     - `nutritionGoals`: daily target calories and macro grams (`kcal`, `protein`, `carbs`, `fat`).
-    - `customFoods`: user-created foods or auto-cached items saved on logging (`id`, `name`, `serving`, `gramsPerServing`, `kcal`, `protein`, `carbs`, `fat`).
+    - `customFoods`: user-created foods, meal templates, or auto-cached items saved on logging.
   - Domain helpers in `lib/`:
-    - `nutrition.js`: pure calculators for meal totals, day totals, macro split percentages, and goal comparisons.
-    - `foods-catalogue.js` & `default_foods.json`: 100 essential Turkish and fitness/bodybuilding staples (raw & cooked meats, grains, dairy, fats) for 0-latency offline search.
-    - `food-lookup.js`: multi-source food search connecting Open Food Facts (`search.pl`, barcode API with `User-Agent: OpenGymCustom/1.0`) and USDA FoodData Central (with fallback and custom API key support). Includes 300ms debounce, graceful offline fallback, and auto-caching to `customFoods` and local LRU storage (`gym_food_cache_v1`).
-  - Sheets: `components/NutritionFoodSheet.jsx` (food lookup & logging), `components/NutritionGoalsSheet.jsx` (goal editing), and `components/NutritionCustomFoodsSheet.jsx` (managing custom food entries).
-- **`views/`**: one file per screen, routed by `react-router-dom` from `App.jsx` (including `#/nutrition`).
+    - `nutrition.js`: pure calculators for meal totals, day totals, macro split percentages, consistency metrics, and goal comparisons.
+    - `nutrition-ai.js`: builds the maximalist sports-science telemetry context (ACWR workload, MEV–MRV muscle-group volume & frequency, logged vs Epley-estimated 0–3 RIR/effort & effective-reps proxy, top-lift e1RM progression, 7d/14d/28d nutrition windows with day-type split & implied TDEE, bodyweight/LBM/measurement trends, raw-only wellness sleep/sleepStages/HRV SWC/RHR/NEAT, and `readinessMatrix` with data-coverage provenance), exports `GEMINI_GEM_SYSTEM_PROMPT_TR`, `GEMINI_GEM_SYSTEM_PROMPT_EN`, `AI_QUICK_PROMPTS`, and `buildGeminiMarkdownReport(...)` for direct Gemini App paste/`.md` export, and calls `/api/nutrition/ai-analyze` / `/api/nutrition/ai-models` with BYOK API keys stored only in browser `localStorage` (`gemini`, `openai`, `anthropic`, `compatible`) or falls back to configured server Coach (`api/coach/core/`), returning optional `recommendedGoals` and persisting up to 15 analysis entries in `localStorage`.
+    - `garmin-import.js`: offline JSON/CSV parser and importer (`parseGarminExport`, `applyGarminImport`) for Garmin Connect exports (sleep score/duration/stages, nightly HRV, resting HR, steps, active minutes, and weight).
+    - `foods-catalogue.js` & `default_foods.json`: built-in Turkish and fitness staples for offline search.
+    - `food-lookup.js`: multi-source search checking normalized `S.customFoods` barcodes offline-first before querying the local catalogue, Diyetkolik proxy (`GET /api/nutrition/diyetkolik`), Open Food Facts proxy (`GET /api/nutrition/off`), USDA proxy (`GET /api/nutrition/usda`), and natural-language AI meal parsing (`POST /api/nutrition/parse-text`) with auto-caching (`gym_food_cache_v1`).
+  - Sheets & Views: `components/NutritionFoodSheet.jsx` (meal selector at top, gram input, starred Favorites & Recents, barcode reuse/save-unknown-barcode flow, AI text & template tabs), `components/NutritionGoalsSheet.jsx` (goal editing), `components/NutritionCustomFoodsSheet.jsx`, `components/NutritionAiSheet.jsx` (default `Gemini App` direct-export tab with Copy / `.md` download-or-share / Gem setup / Gemini CLI MCP snippet and no reply-import UI, plus BYOK API Key tab, history drawer, and 1-tap apply `recommendedGoals` to `nutritionGoals`), and `views/Nutrition.jsx` (including 1-tap Copy yesterday).
+  - Periodic Garmin Connect sync: `scripts/garmin/sync.py` (+ `requirements.txt`, `test_sync.py`, `README.md`) pulls sleep, HRV, RHR, steps, active minutes, and weight via `garminconnect` and merges them through `GET/PUT /api/data` with paired Bearer auth and 409 retry; `views/Integrations.jsx` exposes the sync command and links to the in-app JSON/CSV importer on `views/Health.jsx`.
+- **`views/`**: one file per screen, routed by `react-router-dom` from `App.jsx` (including `/nutrition`, `/nutrition-goals`, `/health` via `views/Health.jsx` with `TabBar.jsx` `PARENT.health` for manual sleepScore/HRV/RHR/sleep-stages/steps/energy/notes logging and Garmin JSON/CSV import, and Bento `views/Home.jsx` paired with `components/SleepDetailSheet.jsx` & `components/StepsDetailSheet.jsx`, preserving existing CSS theme tokens `--bg`, `--surface`, `--surface-2`, `--raised-line`, `--acc` and gating Nutrition/Body cards via `isOn(S, ...)`). There are no optimization-depth toggles anywhere: `views/Workout.jsx` (RIR/effort) and `views/Stats.jsx` (`MusclesCard`, `EvidenceInsightsCard`, `StrengthLevelsCard`, `BiometricRecoveryCard`) always run in a single maximalist scientific layer while still respecting `isOn(S, ...)` module switches.
 - **`sheets.jsx`**: the bottom sheets (exercise picker, exercise config, workout detail, plan
   import...). It is large; a new sheet can go into `components/` as its own file.
 - **`components/`**: shared UI (charts, modals, timers, media, TabBar).
 - **`locales/`**: one i18n pack per language, keyed by the English string (`lib/i18n.js`,
   `i18n-core.js`). A new `t()` string goes into every pack; pt-BR inherits from pt and has a
   fingerprint test (`scripts/pt-br-inheritance-fingerprint.mjs`).
+  - **Turkish (`locales/tr.js`) convention**: UI strings are localized in Turkish, while **exercise names** default to English (`enOnly` defaults to `baseLang(l) === 'tr'` in `lib/i18n.js`) and **muscle/bodypart names** remain in English. Use en-dash (`–`) rather than em-dash (`—`) for empty metric placeholders (`lib/empty-placeholder.test.js`).
 
 ### API (`api/server.js`)
 
 Plain `node:http`, no framework. Requests are dispatched through a `routes` object keyed by
-`'METHOD /path'` (e.g. `routes['GET /api/health']`, `routes['GET /api/nutrition/search']`, `routes['GET /api/nutrition/usda']`);
+`'METHOD /path'` (e.g. `routes['GET /api/health']`, `routes['GET /api/nutrition/diyetkolik']`,
+`routes['GET /api/nutrition/off']`, `routes['GET /api/nutrition/usda']`,
+`routes['POST /api/nutrition/ai-models']`, `routes['POST /api/nutrition/ai-analyze']`,
+`routes['POST /api/nutrition/parse-text']`);
 add an endpoint by adding a key and its entry in `openapi.yaml` (`openapi-routes.test.js` compares them). State is JSON under `DATA_DIR`:
 `db.json` (users, credentials, push subscriptions, invites) and `state-<uid>.json` per user,
 written temp-then-rename (`durable.js`). Custom-exercise photos and videos live in
@@ -155,18 +168,20 @@ governed by `STAMPED_MAPS` (per-day merge), while `customFoods` is governed by `
 
 The API image cannot import the frontend, so some rules are hand-copied. Change both sides
 together: `lib/sync-merge.js` and `api/sync-stamps.js` (parity test, including `nutritionLogs` and `customFoods`),
-`lib/glyphs.js` and `api/coach/core/glyphs.js` (parity test), `lib/nudge.js` and `api/nudge.js`,
-`lib/queue.js` and `api/queue.js` (mirrored test cases only, nothing compares the code). The other way round,
-`lib/coach-local.js` imports `api/coach/core/` directly so the phones run the same coach pipeline.
+`lib/glyphs.js` and `api/coach/core/glyphs.js` (parity test),
+and `lib/queue.js` and `api/queue.js` (mirrored test cases only, nothing compares the code). (`api/coach/core/`
+also backs server Coach / Nutrition AI endpoints.)
 
 ### MCP server (`mcp/src`)
 
 Stdio MCP bridge (`@modelcontextprotocol/sdk`) that reads one user's data straight from
 `DATA_DIR`. `state.js` loads and derives the data, `tools.js` defines the read tools (zod schemas),
-`labels.js` maps keys to readable labels, `index.js` wires it together. The one write tool,
-`log_workout` (`write-tools.js`), never writes the file: it builds the workout with
-`frontend/src/lib/log-workout.js` and saves it with `PUT /api/data` over a paired-session token
-(`api-client.js`, `scripts/pair.mjs`), the way a device syncs. See `mcp/README.md`.
+`labels.js` maps keys to readable labels, `index.js` wires it together. The 4 write tools —
+`log_workout`, `log_nutrition`, `log_bodyweight`, and `log_wellness` (`write-tools.js`) — never
+write the file directly: they build state updates using shared frontend helpers (`log-workout.js`,
+`nutrition.js`, `weigh-ins.js`, `day-notes.js`) and save through `PUT /api/data` (`baseRev` / 409
+merge) over a paired-session token (`api-client.js`, `scripts/pair.mjs`), the way a device syncs.
+See `mcp/README.md`.
 
 ### Passkeys and self-hosting constraints
 

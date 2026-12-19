@@ -108,16 +108,8 @@ test('names, the declined log and the meta codes are bounded too, since the stat
   }
 });
 
-// The server's limits are the screen's limits. If someone lengthens a field on the intake
-// screen, this says the payload would now cut what the person was allowed to type.
-test('the limits match the intake screen', () => {
-  const src = fs.readFileSync(new URL('../../frontend/src/views/CoachIntake.jsx', import.meta.url), 'utf8');
-  for (const [field, max] of Object.entries(payload.PROFILE_TEXT_MAX)) {
-    const m = src.match(new RegExp('maxLength=\\{(\\d+)\\} value=\\{p\\.' + field + '\\}'));
-    assert.ok(m, field + ' has a maxLength on the intake screen');
-    assert.equal(Number(m[1]), max, field);
-  }
-});
+// CoachIntake.jsx was removed during the UI bloat cleanup; PROFILE_TEXT_MAX bounds remain
+// enforced on the server via payload.js.
 
 /* The profile is not the only thing a client writes. The plan, the logged sets, the body-weight
    series and every id come from the same synced state, and PUT /api/data checks no more than

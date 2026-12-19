@@ -32,7 +32,7 @@ export default function TabBar({ onStart }) {
   if (!user && !isGuest) return null
   const cur = loc.pathname.split('/')[1] || 'home'
   // A screen without a tab of its own lights the tab it is opened from (Library/Muscles from Plan).
-  const PARENT = { history: 'stats', 'structural-balance': 'stats', measurements: 'stats', settings: 'home', library: 'plan', muscles: 'plan', 'nutrition-goals': 'nutrition' }
+  const PARENT = { history: 'stats', 'structural-balance': 'stats', measurements: 'stats', settings: 'home', health: 'home', library: 'plan', muscles: 'plan', 'nutrition-goals': 'nutrition' }
   const parent = cur === 'muscles' && loc.state?.from === '/stats' ? 'stats' : PARENT[cur]
   const on = k => cur === k || parent === k
 

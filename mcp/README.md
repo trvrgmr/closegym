@@ -7,9 +7,9 @@ self-hosted `./data` directory, and log a workout you describe to it.
 
 It runs locally as a stdio process spawned by the LLM client and adds no new container. The
 read tools need no authentication: they read the same `state-<uid>.json` files the openGym api
-already writes, and the LLM never sees passkeys, VAPID keys, or session secrets. The one write
-tool, `log_workout`, is off until you pair it with your server (see
-[Logging workouts](#logging-workouts)).
+already writes, and the LLM never sees passkeys, VAPID keys, or session secrets. The write tools
+(`log_workout`, `log_nutrition`, `log_bodyweight`, `log_wellness`) are off until you pair with
+your server (see [Logging workouts & health data](#logging-workouts--health-data)).
 
 The numbers it answers with are computed by the **same pure functions the React UI uses**
 (`frontend/src/lib/*.js`) — `estimate1RM`, `loadOfWorkouts`, `effectiveRoutine`, etc. — so a
@@ -67,7 +67,7 @@ the server's stderr.
 
 ## Tools
 
-Twelve read-only tools, and one that writes:
+Thirteen read-only tools, and four that write:
 
 | Tool | What it answers |
 |---|---|
@@ -84,7 +84,10 @@ Twelve read-only tools, and one that writes:
 | `get_nutrition_day` | Daily calories, protein/carbs/fat, remaining vs over-target macros, water intake (ml), sleep/steps wellness, and every meal's foods with gram servings. |
 | `get_nutrition_summary` | Multi-day nutrition window (7–30 days): diet consistency score, average intake, protein g/kg bodyweight, daily water & wellness, and meal templates. |
 | `get_health_overview` | Holistic snapshot across training, muscle balance, nutrition, hydration, bodyweight vs target, body fat % & measurements, sleep, steps/activity, and daily notes. |
-| `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Needs pairing: [Logging workouts](#logging-workouts). |
+| `log_workout` | *Writes.* "I did dumbbell curls, 12 kg, 12/12/10" → a logged session in your history, on every device. Needs pairing: [Logging workouts & health data](#logging-workouts--health-data). |
+| `log_nutrition` | *Writes.* Log food entries (`name`, `grams`/`serving`, `kcal`, `protein`, `carbs`, `fat`) to a meal (`breakfast`, `lunch`, `dinner`, `snack`/`snacks`) and/or add or set daily `water_ml`. |
+| `log_bodyweight` | *Writes.* Log a weigh-in (`weight`, optional `unit` `kg`/`lb`, `time`, and optional `body_fat` % in measurements) synced across devices. |
+| `log_wellness` | *Writes.* Log or merge daily recovery & wellness metrics (`sleep_hours`, `sleep_quality`, `sleep_score`, `hrv`, `resting_hr`, `sleep_stages`, `steps`, `active_min`, `energy`) and optional `notes` / `note_tag`. |
 
 `get_routine` and `preview_session` answer two different questions, and confusing them is the
 easiest way for a coach to give wrong advice. `get_routine` reports what the routine *stores*.
@@ -101,7 +104,11 @@ Each tool returns JSON the LLM can format as it likes; structured fields (sets, 
 are pre-formatted into human-readable labels in `src/labels.js` so the LLM doesn't need to
 re-interpret them.
 
-## Logging workouts
+## Logging workouts & health data
+
+All write tools (`log_workout`, `log_nutrition`, `log_bodyweight`, `log_wellness`) share the same paired-session flow against your openGym server (`PUT /api/data` with revision + conflict retry) so changes sync cleanly to every device. Each tool supports `dry_run: true` to preview without saving, and shares a 20-writes-per-hour safety limit.
+
+### Logging workouts
 
 `log_workout` lets you tell your LLM what you did instead of tapping it in:
 
@@ -206,8 +213,8 @@ missing routine, zero-workout history, no synced state, superset links, three 1R
 tools see consistent values regardless of when the suite runs. The pure lib functions have
 their own 92 tests in `frontend/src/lib/*.test.js`.
 
-`log_workout` has two more files: `write-tools.test.js` against a stand-in api (conflicts,
-retries, a rejected token, dry runs, duplicates), and `log-workout.e2e.test.js` against the real
+Write tools have three files: `write-tools.test.js` and `write-health-tools.test.js` against a stand-in api (conflicts,
+retries, a rejected token, dry runs, duplicates, unit conversion, nutrition/wellness merges), and `log-workout.e2e.test.js` against the real
 `api/server.js` on a temp data directory, which needs `npm ci` in `api/` (it skips without it on
 a laptop and fails under `CI`). The workout it builds is tested in
 `frontend/src/lib/log-workout.test.js`.
@@ -221,8 +228,8 @@ a laptop and fails under `CI`). The workout it builds is tested in
   `PUT /api/data` with the revision they read, as a paired device does, rather than into
   `state-<uid>.json` directly: the api is the one writer of that file, and its sync stamps are
   what keep a write from being undone by the next phone that merges.
-  - **Done:** `log_workout`, on the paired-session token (`scripts/pair.mjs`).
-  - Next: `add_bodyweight`, `edit_routine`, `assign_weekday`, `override_day`, log corrections.
+  - **Done:** `log_workout`, `log_nutrition`, `log_bodyweight`, `log_wellness` on the paired-session token (`scripts/pair.mjs`).
+  - Next: `edit_routine`, `assign_weekday`, `override_day`, log corrections.
 - **Phase 3:** Streamable HTTP transport, opt-in 4th container in `docker-compose.yml`. Same
   tool implementations, second transport — the MCP SDK supports both behind one tool registration.
 

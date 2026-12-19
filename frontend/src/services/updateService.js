@@ -16,7 +16,7 @@ import { MOBILE } from '../lib/mobile.js'
  */
 export const UPDATE_CONFIG = {
   GITHUB_OWNER: import.meta.env?.VITE_GITHUB_OWNER || 'trvrgmr',
-  GITHUB_REPO: import.meta.env?.VITE_GITHUB_REPO || 'openGym',
+  GITHUB_REPO: import.meta.env?.VITE_GITHUB_REPO || 'closegym',
 }
 
 /**

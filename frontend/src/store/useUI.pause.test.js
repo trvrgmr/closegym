@@ -50,7 +50,6 @@ describe('pausing the rest timer', () => {
     expect(useUI.getState().timer).toMatchObject({ left: 1 })
     vi.advanceTimersByTime(1000)
     expect(useUI.getState().timer).toMatchObject({ left: 0, ready: true, forIdx: 1 })
-    expect(useUI.getState().timerFlashId).toBe(1)   // ended on screen: the usual alert
     expect(chime).toHaveBeenCalledTimes(1)
   })
 

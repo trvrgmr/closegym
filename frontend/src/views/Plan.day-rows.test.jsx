@@ -94,15 +94,6 @@ describe('Plan — the menu', () => {
 
   const coachButton = () => [...host.querySelectorAll('.hdr button')].find(b => b.textContent === 'Coach')
 
-  it('has its own Coach button in the header when the Coach is available, not a menu entry', () => {
-    mocks.coach = true
-    mount()
-    expect(host.textContent).not.toContain('Plan design and reviews')
-    expect(openMenu().items.filter(Boolean).map(i => i.label)).not.toContain('Coach')
-    act(() => coachButton().click())
-    expect(mocks.nav).toHaveBeenCalledWith('/coach')
-  })
-
   it('leaves the Coach out where it is not available', () => {
     mount()
     expect(coachButton()).toBeUndefined()

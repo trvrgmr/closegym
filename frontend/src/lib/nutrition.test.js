@@ -626,5 +626,26 @@ describe('dietConsistencyScore adherence & consistency calculation', () => {
       dayNum: 5,
     })
   })
+
+  it('normalizes custom food barcodes and appends copyDayEntries without overwriting existing items', () => {
+    const s = {}
+    const saved = upsertCustomFood(s, {
+      name: 'Sütaş Ayran',
+      barcode: ' 8690-5040 12345 ',
+      serving: '200 g',
+      kcal: 74,
+      protein: 4,
+    }, 100)
+    expect(saved.barcode).toBe('8690504012345')
+
+    addMealEntry(s, '2026-11-04', 'breakfast', { name: 'Yesterday Oats', kcal: 300 }, 100)
+    addMealEntry(s, '2026-11-05', 'breakfast', { name: 'Today Coffee', kcal: 20 }, 200)
+
+    const res = copyDayEntries(s, '2026-11-04', '2026-11-05', 300)
+    expect(res.count).toBe(1)
+    const bf = nutritionDay(s, '2026-11-05').meals.breakfast
+    expect(bf.map(x => x.name)).toEqual(['Today Coffee', 'Yesterday Oats'])
+    expect(dayTotals(nutritionDay(s, '2026-11-05')).kcal).toBe(320)
+  })
 })
 

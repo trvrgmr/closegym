@@ -26,10 +26,8 @@ describe('the directory', () => {
     const ios = { ...web, mobile: true, platform: 'ios', health: { status: 'available', on: true } }
     expect(cardState('health-connect', ios)).toBeNull()
     expect(cardState('apple-health', ios).status).toBe('connected')
-    // A phone kept local: webhooks need a server, the Coach is the phone's own.
+    // A phone kept local: webhooks need a server.
     expect(cardState('webhook', ios).status).toBe('server')
-    expect(cardState('coach', { ...ios, coachMode: 'byok' })).toEqual({ status: 'connected', action: 'manage' })
-    expect(cardState('coach', ios)).toEqual({ status: 'off', action: 'connect' })
   })
 
   it('webhooks: hidden where the server does not offer them, except to its admin', () => {

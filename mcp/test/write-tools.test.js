@@ -3,7 +3,7 @@
 // with the write is log-workout.e2e.test.js; the arithmetic is frontend/src/lib/log-workout.test.js.
 import { describe, test, expect, beforeEach, afterEach, vi } from 'vitest'
 import http from 'node:http'
-import { logWorkout, WRITE_LIMIT, _resetWriteWindow } from '../src/write-tools.js'
+import { logWorkout, WRITE_TOOLS, WRITE_LIMIT, _resetWriteWindow } from '../src/write-tools.js'
 import { apiBase, apiConfig } from '../src/api-client.js'
 import { _seedStateForTests } from '../src/state.js'
 
@@ -269,9 +269,23 @@ describe('limits and the trail a write leaves', () => {
     } finally { spy.mockRestore() }
   })
 
-  test('what the model reads has no em dashes', () => {
-    const texts = [logWorkout.description, ...Object.values(logWorkout.schema).map(z => z.description || '')]
-    for (const t of texts) expect(t).not.toContain('—')
+  test('what the model reads has no em dashes across all write tools', () => {
+    const collect = (z, out = []) => {
+      if (!z || typeof z !== 'object') return out
+      if (typeof z.description === 'string') out.push(z.description)
+      const shape = z._def?.shape || z.shape
+      if (shape && typeof shape === 'object') for (const v of Object.values(shape)) collect(v, out)
+      if (z._def?.innerType) collect(z._def.innerType, out)
+      if (z._def?.type) collect(z._def.type, out)
+      if (z._def?.element) collect(z._def.element, out)
+      return out
+    }
+    for (const tool of WRITE_TOOLS) {
+      expect(tool.description).not.toContain('—')
+      for (const z of Object.values(tool.schema)) {
+        for (const t of collect(z)) expect(t).not.toContain('—')
+      }
+    }
   })
 })
 

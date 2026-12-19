@@ -133,6 +133,10 @@ export default function Nutrition() {
   const prevDay = nutritionDay(S, prevDate)
   const prevTotals = dayTotals(prevDay)
   const prevIsYesterday = activeDate === todayKey
+  const yesterdayKey = shiftISO(todayKey, -1)
+  const yesterdayDay = nutritionDay(S, yesterdayKey)
+  const yesterdayTotals = dayTotals(yesterdayDay)
+  const canCopyYesterday = hasLoggedMeals(yesterdayDay) && activeDate !== yesterdayKey
 
   const diff = goals.kcal - totals.kcal
   const isOver = diff < 0
@@ -198,15 +202,16 @@ export default function Nutrition() {
     useUI.getState().openSheet(close => <NutritionAiSheet activeDate={activeDate} close={close} />)
   }
 
-  const handleCopyMeal = mealKey => {
+  const handleCopyMeal = (mealKey, fromISO = prevDate) => {
     const targetDate = activeDate
+    const isFromYesterday = fromISO === yesterdayKey
     let added = []
     useStore.getState().update(s => {
-      added = copyMealEntries(s, prevDate, targetDate, mealKey)
+      added = copyMealEntries(s, fromISO, targetDate, mealKey)
     })
     if (!added.length) return
     const ids = added.map(e => e.id)
-    useUI.getState().toast(prevIsYesterday ? t('Copied from yesterday') : t('Copied from previous day'), {
+    useUI.getState().toast(isFromYesterday ? t('Copied from yesterday') : t('Copied from previous day'), {
       action: t('Undo'),
       onAction: () => {
         useStore.getState().update(s => {
@@ -239,6 +244,11 @@ export default function Nutrition() {
 
   const handleCopyDay = () => {
     copyFromSpecificDate(prevDate, prevIsYesterday ? t('Copied from yesterday') : t('Copied from previous day'))
+  }
+
+  const handleCopyYesterday = () => {
+    if (!canCopyYesterday) return
+    copyFromSpecificDate(yesterdayKey, t('Copied from yesterday'))
   }
 
   const openCopyDatePicker = () => {
@@ -356,6 +366,21 @@ export default function Nutrition() {
           <Icon name="chevronRight" />
         </button>
       </div>
+
+      {canCopyYesterday && (
+        <div className="row gap-2" style={{ justifyContent: 'center', marginBottom: 12 }}>
+          <button
+            type="button"
+            className="nutr-copy-btn"
+            data-copy-yesterday
+            onClick={handleCopyYesterday}
+          >
+            <Icon name="copy" />
+            <span>{t('Copy yesterday')}</span>
+            <span className="muted">· {t('{0} kcal', fmtNum(yesterdayTotals.kcal))}</span>
+          </button>
+        </div>
+      )}
 
       <div
         className="card nutr-summary"
@@ -661,6 +686,12 @@ export default function Nutrition() {
           : t('{0} kcal', fmtNum(mealKcal))
         const prevMealItems = prevDay.meals[meal.key]
         const prevMealKcal = mealTotals(prevMealItems).kcal
+        const ydayMealItems = yesterdayDay.meals[meal.key]
+        const ydayMealKcal = mealTotals(ydayMealItems).kcal
+        const fallbackYesterdayMeal = prevMealItems.length === 0 && canCopyYesterday && ydayMealItems.length > 0
+        const mealCopyFrom = prevMealItems.length > 0 ? prevDate : (fallbackYesterdayMeal ? yesterdayKey : null)
+        const mealCopyKcal = prevMealItems.length > 0 ? prevMealKcal : ydayMealKcal
+        const mealCopyIsYesterday = mealCopyFrom === yesterdayKey
         return (
           <div key={meal.key} className="card nutr-meal" data-meal={meal.key}>
             <CardHead
@@ -670,6 +701,17 @@ export default function Nutrition() {
               sub={mealSub}
               action={
                 <>
+                  {meal.items.length > 0 && canCopyYesterday && ydayMealItems.length > 0 && (
+                    <button
+                      type="button"
+                      className="iconbtn"
+                      data-copy-yesterday-meal={meal.key}
+                      aria-label={t('Copy from yesterday')}
+                      onClick={() => handleCopyMeal(meal.key, yesterdayKey)}
+                    >
+                      <Icon name="copy" />
+                    </button>
+                  )}
                   {meal.items.length > 0 && (
                     <button
                       type="button"
@@ -718,18 +760,18 @@ export default function Nutrition() {
             ) : (
               <div className="nutr-empty">
                 <span className="nutr-empty-txt">{t('No food logged yet')}</span>
-                {prevMealItems.length > 0 && (
+                {mealCopyFrom && (
                   <button
                     type="button"
                     className="nutr-copy-btn"
                     data-copy-meal={meal.key}
-                    onClick={() => handleCopyMeal(meal.key)}
+                    onClick={() => handleCopyMeal(meal.key, mealCopyFrom)}
                   >
                     <Icon name="copy" />
                     <span>
-                      {prevIsYesterday ? t('Copy from yesterday') : t('Copy from previous day')}
+                      {mealCopyIsYesterday ? t('Copy from yesterday') : t('Copy from previous day')}
                       {' · '}
-                      {t('{0} kcal', fmtNum(prevMealKcal))}
+                      {t('{0} kcal', fmtNum(mealCopyKcal))}
                     </span>
                   </button>
                 )}

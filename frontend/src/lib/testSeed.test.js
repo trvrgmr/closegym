@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { rateCorridor } from './bodyweight.js'
 import { isoOf } from './format.js'
 import { dayTotals, hasLoggedMeals, nutritionDay, shiftISO } from './nutrition.js'
-import { buildHealthAiContext } from './nutrition-ai.js'
+import { buildGeminiMarkdownReport, buildHealthAiContext } from './nutrition-ai.js'
 import { buildRealisticTestState } from './testSeed.js'
 
 describe('buildRealisticTestState (3-month human test dataset)', () => {
@@ -58,16 +58,22 @@ describe('buildRealisticTestState (3-month human test dataset)', () => {
     expect(S.customFoods.length).toBeGreaterThanOrEqual(4)
     expect(S.mealTemplates.length).toBeGreaterThanOrEqual(3)
 
-    // Holistic AI context reads all 6 domains + formatted Turkish day notes cleanly
+    // Holistic AI context reads all maximalist domains + formatted Turkish day notes cleanly
     const ctx = buildHealthAiContext(S, today)
     expect(ctx.coverage).toEqual({
       training: true,
+      effortLogged: true,
       nutrition: true,
       weight: true,
       bodyFat: true,
+      measurements: true,
       sleep: true,
+      sleepStages: false,
+      hrv: true,
+      restingHr: true,
       activity: true,
     })
+    expect(buildGeminiMarkdownReport(S, today, { lang: 'en', includeSystemPrompt: true })).toContain('Weekly Muscle Volume')
     expect(ctx.wellness.recentNotes.length).toBeGreaterThanOrEqual(3)
     expect(ctx.wellness.recentNotes[0].text.length).toBeGreaterThan(5)
   })

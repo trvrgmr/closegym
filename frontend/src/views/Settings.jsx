@@ -511,7 +511,15 @@ export default function Settings({ page = null, find = null, via = null, entryKe
   const pages = {
     modules: () => <ModulesPage />,
     watch: () => <WatchSettingsPage />,
-    integrations: () => <IntegrationsPage android={android} ios={ios} />,
+    integrations: () => <>
+      <IntegrationsPage android={android} ios={ios} />
+      {on('integrations') && <Section title={t('MCP write tools')} footer={t('Connect Claude Desktop or Cursor to your openGym server to log workouts, nutrition, weigh-ins, and wellness directly.')}>
+        <Row icon="plug" iconTint="var(--purple)" title="log_workout" subtitle={t('Log a completed training session.')} />
+        <Row icon="plug" iconTint="var(--purple)" title="log_nutrition" subtitle={t('Log food entries (calories, protein, carbs, fat, grams) to a meal and/or add or set daily water intake.')} />
+        <Row icon="plug" iconTint="var(--purple)" title="log_bodyweight" subtitle={t('Log a body weight weigh-in (with unit conversion) and optional body fat percentage.')} />
+        <Row icon="plug" iconTint="var(--purple)" title="log_wellness" subtitle={t('Log or merge daily sleep, sleep score/stages, HRV, resting HR, steps, active minutes, energy, and daily notes.')} />
+      </Section>}
+    </>,
     // The phone's health store (#200, #544): its switches, moved here from Data & backup in 1.4.4.
     'apple-health': () => <HealthPage key="apple-health" S={S} toast={toast} android={false} />,
     'health-connect': () => <HealthPage key="health-connect" S={S} toast={toast} android />,
@@ -792,12 +800,12 @@ export default function Settings({ page = null, find = null, via = null, entryKe
           <Row icon="globe" iconTint="var(--purple)" title={t('English exercise names')}
             subtitle={t('Show the English name in parentheses next to the translated one.')}>
             <Switch checked={S.enParens?.[baseLang(lang)] ?? true}
-              disabled={S.enOnly?.[baseLang(lang)] === true}
+              disabled={(S.enOnly?.[baseLang(lang)] ?? (baseLang(lang) === 'tr')) === true}
               onChange={v => update(s => { s.enParens = { ...(s.enParens || {}), [baseLang(lang)]: v } })} />
           </Row>
           <Row icon="globe" iconTint="var(--purple)" title={t('English names only')}
             subtitle={t('Replace the translated names with the original English ones.')}>
-            <Switch checked={S.enOnly?.[baseLang(lang)] === true}
+            <Switch checked={(S.enOnly?.[baseLang(lang)] ?? (baseLang(lang) === 'tr')) === true}
               onChange={v => update(s => { s.enOnly = { ...(s.enOnly || {}), [baseLang(lang)]: v } })} />
           </Row>
         </>}
@@ -923,16 +931,6 @@ export default function Settings({ page = null, find = null, via = null, entryKe
           subtitle={t('Show the body weight card on Home.')}>
           <Switch checked={S.showWeightCard !== false} onChange={v => update(s => { s.showWeightCard = v })} />
         </Row>}
-        {/* A small card when a muscle is still recovering or has been left out a while
-            (lib/recovery-hint.js). One at a time, and it can be put away for the day. */}
-        {on('health') && <Row icon="figureStrength" iconTint="var(--green)" title={t('Recovery tips')}
-          subtitle={t('A small hint on Home about what has rested and what is still recovering.')}>
-          <Switch aria-label={t('Recovery tips')} checked={S.recoveryHint !== false} onChange={v => update(s => { s.recoveryHint = v })} />
-        </Row>}
-        <Row icon="figureStrength" iconTint="var(--teal)" title={t('Weekly sets on Home')}
-          subtitle={t('The muscle with the most room left this week.')}>
-          <Switch aria-label={t('Weekly sets on Home')} checked={S.homeMuscleSets === true} onChange={v => update(s => { s.homeMuscleSets = v })} />
-        </Row>
         {/* The bar at the top that says the app is offline, kept local, or not synced (#369, #330).
             Here and not under Server & sync, which a phone kept local never shows. Switching it on
             also brings back the no-server line its × hid (#454). */}

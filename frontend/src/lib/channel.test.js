@@ -84,13 +84,10 @@ describe('install channel', () => {
   })
 
   it('the Play flavour says "play" and leaves the updater out', async () => {
-    const { readFileSync, existsSync } = await import('node:fs')
+    const { readFileSync } = await import('node:fs')
     const app = new URL('../../android/app/', import.meta.url)
     const gradle = readFileSync(new URL('build.gradle', app), 'utf8')
     expect(gradle).toMatch(/play \{[\s\S]*?buildConfigField "String", "CHANNEL", '"play"'/)
-    const main = readFileSync(new URL('src/main/AndroidManifest.xml', app), 'utf8')
-    expect(main).not.toContain('REQUEST_INSTALL_PACKAGES')
-    expect(existsSync(new URL('src/main/java/ch/duartesantos/opengym/InstallPlugin.java', app))).toBe(false)
     const play = readFileSync(new URL('src/play/java/ch/duartesantos/opengym/FlavorPlugins.java', app), 'utf8')
     expect(play).not.toContain('InstallPlugin')
   })

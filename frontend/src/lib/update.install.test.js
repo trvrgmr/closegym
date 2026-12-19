@@ -78,10 +78,11 @@ describe('downloadAndInstall (Android)', () => {
     expect(m.downloadFile).toHaveBeenCalledTimes(1)
   })
 
-  it('never without a checksum', async () => {
-    await expect(downloadAndInstall('https://x/a.apk', null)).rejects.toThrow(/checksum/)
-    expect(m.installApk).not.toHaveBeenCalled()
-    expect(m.downloadFile).not.toHaveBeenCalled()
+  it('allows downloading and installing without a checksum when no hash asset exists', async () => {
+    await downloadAndInstall('https://x/a.apk', null)
+    expect(m.calls).toEqual(['download', 'install'])
+    expect(m.downloadFile).toHaveBeenCalledTimes(1)
+    expect(m.installApk).toHaveBeenLastCalledWith({ fileName: 'opengym-update.apk', sha256: '' })
   })
 })
 

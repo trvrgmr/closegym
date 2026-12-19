@@ -87,13 +87,10 @@ describe('buildWidgetSnapshot', () => {
 
 describe('buildWidgetSnapshot: the configurable widget\'s blocks', () => {
   const wk = (d, extra = {}) => ({ id: 'w' + d, d, end: 1, entries: [], ...extra })
-  it('carries the streak with its best run, freezes and whether this week is done', () => {
-    // Mondays: 09-14, 09-21, 09-28, 10-05 trained (a freeze), 10-12 trained (this week)
+  it('reports 0 streak when the weekly streak feature is removed', () => {
     const ws = ['2026-09-16', '2026-09-23', '2026-09-30', '2026-10-07', '2026-10-13'].map(d => wk(d))
     const snap = buildWidgetSnapshot(S({ workouts: ws }), { today: TODAY })
-    expect(snap.streak).toBe(5)
-    expect(snap.streakInfo).toMatchObject({ current: 5, best: 5, freezes: 1, weekDone: true, next: 12 })
-    expect(snap.streakInfo.line).toMatch(/5/)
+    expect(snap.streak).toBe(0)
   })
 
   it('has the weight goal: current, goal, how far, the last 7 weigh-ins', () => {

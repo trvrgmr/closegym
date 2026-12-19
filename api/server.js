@@ -2348,6 +2348,24 @@ const routes = {
       return json(res, 400, { ok: false, error: 'model is required for compatible endpoint' });
     }
 
+    const sanitizeRecommendedGoals = raw => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+      const toNum = v => (v === null || v === undefined || v === '' ? NaN : Number(v));
+      const kcalRaw = toNum(raw.kcal);
+      const proteinRaw = toNum(raw.protein);
+      const carbsRaw = toNum(raw.carbs);
+      const fatRaw = toNum(raw.fat);
+      if (![kcalRaw, proteinRaw, carbsRaw, fatRaw].every(Number.isFinite)) return null;
+      const clampInt = (n, min, max) => Math.round(Math.min(max, Math.max(min, n)));
+      return {
+        kcal: clampInt(kcalRaw, 800, 8000),
+        protein: clampInt(proteinRaw, 0, 1000),
+        carbs: clampInt(carbsRaw, 0, 1000),
+        fat: clampInt(fatRaw, 0, 1000),
+        reason: typeof raw.reason === 'string' ? raw.reason.trim().slice(0, 240) : '',
+      };
+    };
+
     const jobDir = resolved.adapter.spawns === false ? null : fs.mkdtempSync(path.join(os.tmpdir(), 'nutr-ai-'));
     const ctl = new AbortController();
     try {
@@ -2358,16 +2376,18 @@ const routes = {
       }
       const env = resolved.byok ? resolved.env : coachConfig.jobEnv(jobDir || os.tmpdir(), resolved.cred);
       const langWord = lang === 'tr' ? 'Turkish' : 'English';
-      const system = 'You are an expert holistic health, sports nutrition, and exercise physiology specialist. ' +
-        'Analyze ALL provided health telemetry using ONLY the supplied JSON numbers: ' +
-        '1) Training (workouts, sets, volume, muscle recovery, HR), ' +
-        '2) Nutrition (calories, protein/carbs/fat, protein g/kg, hydration/water, food variety & micronutrient signals from logged food names), ' +
-        '3) Body composition (current bodyweight vs target weight & rate goal, body fat %, waist/circumference measurements), ' +
-        '4) Recovery & lifestyle (sleep hours, sleep quality, daily steps, active minutes, energy level, daily notes). ' +
+      const system =
+        'You are openGym’s Lead Sports Scientist and Clinical Sports Nutritionist. ' +
+        'Analyze ONLY the supplied JSON telemetry. STRICT RULES: ' +
+        '(1) Missing != Zero – never treat null/unlogged days or missing biometrics as zero; briefly note major missing signals only if they limit a verdict. ' +
+        '(2) Respect provenance – distinguish logged RIR vs Epley-estimated RIR, measured vs absent sleep stages, and qualitative food-name micronutrient clues. ' +
+        '(3) Follow strict causal reasoning order: Autonomic Readiness (HRV 7d vs baseline/SWC, RHR delta, sleep debt & stages, NEAT/step drop) -> Training Stimulus (fractional sets vs MEV–MRV landmarks, 0–3 RIR distribution, ACWR, e1RM trends) -> Energy Balance (7d/14d/28d adherence, implied TDEE, % BW/wk rate, protein g/kg BW & LBM, fat floor, training-vs-rest carbs) -> Cross-domain push/hold/deload & macro/volume adjustments. ' +
+        '(4) Zero fluff or generic platitudes; cite exact numbers from the JSON. ' +
         'Output ONLY valid JSON matching: ' +
-        '{"summary":"<1-sentence concise holistic headline>","analysis":"<clear quantitative holistic interpretation tying together training, nutrition, body composition, sleep & activity>","sections":[{"title":"<domain title>","insight":"<1-2 concise sentences>"}],"tips":["<actionable tip 1>","<actionable tip 2>","<actionable tip 3>"]}. ' +
-        `Write all values in ${langWord}. Never invent missing metrics — treat unlogged fields/days as unlogged and briefly note important missing signals if helpful.`;
-      const contextJson = JSON.stringify(context).slice(0, 32000);
+        '{"summary":"<1-sentence quantified headline + Push/Hold/Deload verdict>","analysis":"<concise quantitative cross-domain synthesis>","sections":[{"title":"<domain title>","insight":"<1-3 dense quantified sentences>"}],"tips":["<concrete quantified action 1>","<concrete quantified action 2>","<concrete quantified action 3>"],"recommendedGoals":null}. ' +
+        'Only populate "recommendedGoals":{"kcal":<int>,"protein":<int>,"carbs":<int>,"fat":<int>,"reason":"<quantified rationale>"} when a concrete daily macro/calorie adjustment is clearly supported by weight rate, adherence, and goals; otherwise set null. ' +
+        `Write all values in ${langWord}.`;
+      const contextJson = JSON.stringify(context).slice(0, 48000);
       const userPrompt = `Question: ${question}\n\nHolistic Health Telemetry (JSON):\n${contextJson}`;
       const split = resolved.adapter.spawns === false;
       const r = await resolved.adapter.invoke({
@@ -2401,12 +2421,14 @@ const routes = {
       const tips = Array.isArray(val?.tips)
         ? val.tips.map(x => String(x || '').trim()).filter(Boolean).slice(0, 5)
         : [];
+      const recommendedGoals = sanitizeRecommendedGoals(val?.recommendedGoals);
       json(res, 200, {
         ok: true,
         summary,
         analysis,
         sections,
         tips,
+        recommendedGoals,
         provider: resolved.provider,
         model: resolved.model,
       });

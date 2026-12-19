@@ -41,7 +41,7 @@ export function apiConfig(env = process.env) {
   const url = (env.OPENGYM_URL || '').trim()
   const token = (env.OPENGYM_TOKEN || '').trim()
   if (!url || !token) {
-    throw fail('ENOCONFIG', 'logging workouts writes through your openGym server: set OPENGYM_URL and OPENGYM_TOKEN in this MCP server\'s config (mcp/README.md, "Logging workouts")')
+    throw fail('ENOCONFIG', 'write tools save through your openGym server: set OPENGYM_URL and OPENGYM_TOKEN in this MCP server\'s config (mcp/README.md, "Logging workouts & health data")')
   }
   if (!TOKEN_CHARS.test(token)) {
     throw fail('ENOCONFIG', 'OPENGYM_TOKEN has characters a token never has (a line break or space from copying it?): paste it again as one line')

@@ -80,7 +80,8 @@ function saveCache(cache) {
 export function cacheFoodItem(item) {
   if (!item || !item.name) return;
   const cache = loadCache();
-  const key = item.barcode ? `bc:${item.barcode}` : (item.id || `n:${item.name.toLowerCase()}|${item.serving || ""}`);
+  const normBc = item.barcode ? normalizeBarcode(item.barcode) : "";
+  const key = normBc ? `bc:${normBc}` : (item.id || `n:${item.name.toLowerCase()}|${item.serving || ""}`);
   cache[key] = { ...item, _at: Date.now() };
   saveCache(cache);
 }
@@ -341,11 +342,39 @@ export async function searchOpenFoodFacts(query, signal, lang = "tr") {
   return [];
 }
 
+export function normalizeBarcode(barcode) {
+  return String(barcode ?? "").trim().replace(/[\s-]+/g, "");
+}
+
+export function barcodesMatch(a, b) {
+  const na = normalizeBarcode(a);
+  const nb = normalizeBarcode(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  if (/^\d+$/.test(na) && /^\d+$/.test(nb)) {
+    if (na.length === 12 && nb.length === 13 && nb === `0${na}`) return true;
+    if (nb.length === 12 && na.length === 13 && na === `0${nb}`) return true;
+  }
+  return false;
+}
+
+export function findCustomFoodByBarcode(barcode, customFoods = []) {
+  const code = normalizeBarcode(barcode);
+  if (!code || !Array.isArray(customFoods)) return null;
+  const matchedCustom = customFoods.find(f => f && f.barcode && barcodesMatch(f.barcode, code));
+  if (!matchedCustom) return null;
+  return {
+    ...matchedCustom,
+    barcode: normalizeBarcode(matchedCustom.barcode),
+    source: "custom",
+  };
+}
+
 /**
  * Open Food Facts barcode API lookup
  */
 export async function lookupBarcodeOpenFoodFacts(barcode, signal, lang = "tr") {
-  const code = String(barcode || "").trim();
+  const code = normalizeBarcode(barcode);
   if (!code) return null;
   console.log("OFF Barkod İstek Atılıyor:", code);
 
@@ -412,18 +441,20 @@ export async function searchUsda(query, signal) {
 }
 
 /**
- * Looks up a barcode across local cache, custom foods, and Open Food Facts.
+ * Looks up a barcode across custom foods (0 ms offline), local cache, and Open Food Facts.
  */
 export async function lookupBarcode(barcode, customFoods = [], signal, lang = "tr") {
-  const code = String(barcode || "").trim();
+  const code = normalizeBarcode(barcode);
   if (!code) return null;
 
-  // 1. Search customFoods
-  const matchedCustom = customFoods.find(f => f && f.barcode === code);
-  if (matchedCustom) return { ...matchedCustom, source: "custom" };
+  // 1. Search customFoods by normalized barcode FIRST (0 ms offline)
+  const matchedCustom = findCustomFoodByBarcode(code, customFoods);
+  if (matchedCustom) return matchedCustom;
 
-  // 2. Search LRU local cache
-  const cached = getCachedFood(`bc:${code}`);
+  // 2. Search LRU local cache (including UPC-A / EAN-13 leading-zero variant)
+  const cached = getCachedFood(`bc:${code}`)
+    || (code.length === 12 && /^\d+$/.test(code) ? getCachedFood(`bc:0${code}`) : null)
+    || (code.length === 13 && code.startsWith("0") ? getCachedFood(`bc:${code.slice(1)}`) : null);
   if (cached) return cached;
 
   // 3. Query Open Food Facts API
@@ -570,6 +601,9 @@ export async function searchExternalFoods(query, lang = "auto", signal, opts = {
 
 export const foodApiService = {
   detectQueryLang,
+  normalizeBarcode,
+  barcodesMatch,
+  findCustomFoodByBarcode,
   searchOpenFoodFacts,
   lookupBarcodeOpenFoodFacts,
   searchWger,

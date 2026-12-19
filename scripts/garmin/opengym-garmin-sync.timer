@@ -1,0 +1,11 @@
+[Unit]
+Description=Sync Garmin Connect data into openGym on boot and every 4 hours
+
+[Timer]
+OnStartupSec=45s
+OnUnitActiveSec=4h
+RandomizedDelaySec=2m
+Persistent=true
+
+[Install]
+WantedBy=timers.target

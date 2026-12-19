@@ -257,7 +257,7 @@ export function normalizeMealEntry(raw) {
   return out
 }
 
-/** Normalized wellness record `{ sleepHours?, sleepQuality?, steps?, activeMin?, energy? }`, or null when empty. */
+/** Normalized wellness/biometric record `{ sleepHours?, sleepQuality?, steps?, activeMin?, energy?, hrv?, restingHr?, sleepScore?, sleepDeepMin?, sleepRemMin?, sleepLightMin? }`, or null when empty. */
 export function normalizeWellness(raw) {
   if (!isMap(raw)) return null
   const out = {}
@@ -271,6 +271,18 @@ export function normalizeWellness(raw) {
   if (Number.isFinite(am) && am > 0) out.activeMin = Math.round(Math.min(1440, am))
   const en = Number(raw.energy)
   if (Number.isFinite(en) && en >= 1 && en <= 5) out.energy = Math.round(en)
+  const hrv = Number(raw.hrv)
+  if (Number.isFinite(hrv) && hrv >= 5 && hrv <= 300) out.hrv = Math.round(hrv)
+  const rhr = Number(raw.restingHr)
+  if (Number.isFinite(rhr) && rhr >= 25 && rhr <= 220) out.restingHr = Math.round(rhr)
+  const sc = Number(raw.sleepScore)
+  if (Number.isFinite(sc) && sc >= 1 && sc <= 100) out.sleepScore = Math.round(sc)
+  const sd = Number(raw.sleepDeepMin)
+  if (Number.isFinite(sd) && sd > 0) out.sleepDeepMin = Math.round(Math.min(720, sd))
+  const sr = Number(raw.sleepRemMin)
+  if (Number.isFinite(sr) && sr > 0) out.sleepRemMin = Math.round(Math.min(720, sr))
+  const sl = Number(raw.sleepLightMin)
+  if (Number.isFinite(sl) && sl > 0) out.sleepLightMin = Math.round(Math.min(960, sl))
   return Object.keys(out).length > 0 ? out : null
 }
 
@@ -313,7 +325,7 @@ export function setDayWellness(s, dateISO, patch, now = Date.now()) {
   if (!isMap(s.nutritionLogs)) s.nutritionLogs = {}
   const day = nutritionDay(s, dateISO)
   const merged = { ...(day.wellness || {}) }
-  for (const k of ['sleepHours', 'sleepQuality', 'steps', 'activeMin', 'energy']) {
+  for (const k of ['sleepHours', 'sleepQuality', 'steps', 'activeMin', 'energy', 'hrv', 'restingHr', 'sleepScore', 'sleepDeepMin', 'sleepRemMin', 'sleepLightMin']) {
     if (!Object.prototype.hasOwnProperty.call(patch, k)) continue
     const v = patch[k]
     if (v === null || v === undefined || v === '' || Number(v) <= 0) delete merged[k]
@@ -447,8 +459,9 @@ export function normalizeCustomFood(raw) {
     fav: Boolean(raw.fav),
     _ts: Number(raw._ts) || 0,
   }
-  if (typeof raw.barcode === 'string' && raw.barcode.trim()) {
-    out.barcode = raw.barcode.trim().slice(0, 64)
+  if (raw.barcode != null && String(raw.barcode).trim()) {
+    const cleanBarcode = String(raw.barcode).trim().replace(/[\s-]+/g, '').slice(0, 64)
+    if (cleanBarcode) out.barcode = cleanBarcode
   }
   if (typeof raw.brand === 'string' && raw.brand.trim()) {
     out.brand = raw.brand.trim().slice(0, 80)

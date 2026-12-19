@@ -199,7 +199,8 @@ function defaultsShape() {
   return {
     unit: 'kg', restSec: 90, sound: true, lang: 'en',
     theme: 'dark', accent: 'lime', body: 'male', targetW: null,
-    bodyweight: [], routines: [], week: {}, dayPlan: {},
+    bodyweight: [], measurements: [], routines: [], week: {}, dayPlan: {},
+    dayNotes: {}, nutritionLogs: {},
     exWeights: {}, workouts: [], customEx: [], gifSize: 'full',
     reminder: { on: false, time: '08:00', tz: null }
   }

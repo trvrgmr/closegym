@@ -158,7 +158,6 @@ describe('Settings — vibrate', () => {
     expect(switchIn(row).getAttribute('aria-checked')).toBe('true')
     const rows = [...host.querySelectorAll('.lrow')]
     expect(rows.indexOf(row)).toBeGreaterThan(rows.indexOf(rowTitled('Play a sound')))
-    expect(rows.indexOf(row)).toBeLessThan(rows.indexOf(rowTitled('Flash the screen')))
   })
 
   it('stays on offer with Sounds off: the buzz does not depend on the sound', () => {

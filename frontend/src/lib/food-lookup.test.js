@@ -1,11 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  barcodesMatch,
   cacheFoodItem,
   detectQueryLang,
+  findCustomFoodByBarcode,
   foodApiService,
   getCachedFood,
   lookupBarcode,
+  normalizeBarcode,
   normalizeOffProduct,
   normalizeWgerProduct,
   searchExternalFoods,
@@ -271,6 +274,33 @@ describe('food-lookup: external & local lookup client', () => {
       vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network error'))
       const res = await lookupBarcode('9999999', [])
       expect(res).toBeNull()
+    })
+
+    it('matches normalized customFood barcodes (spaces, hyphens, UPC-A/EAN-13 leading zero) offline before cache or network', async () => {
+      const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      cacheFoodItem({ barcode: '8690504018247', name: 'Stale Cached Item', kcal: 999 })
+
+      const customFoods = [
+        { id: 'cf_tr', barcode: ' 8690-5040-18247 ', name: 'BİM Yoğurt', kcal: 65, protein: 4 },
+      ]
+
+      expect(normalizeBarcode(' 8690-5040 18247 ')).toBe('8690504018247')
+      expect(barcodesMatch('0123456789012', '123456789012')).toBe(true)
+      expect(findCustomFoodByBarcode('8690504018247', customFoods)?.name).toBe('BİM Yoğurt')
+
+      const res = await lookupBarcode('8690 5040 18247', customFoods)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(res).toMatchObject({
+        id: 'cf_tr',
+        barcode: '8690504018247',
+        name: 'BİM Yoğurt',
+        source: 'custom',
+      })
+
+      const upcCustom = [{ id: 'cf_upc', barcode: '012345678905', name: 'Local Snack', kcal: 140 }]
+      const eanRes = await lookupBarcode('0012345678905', upcCustom)
+      expect(fetchSpy).not.toHaveBeenCalled()
+      expect(eanRes).toMatchObject({ id: 'cf_upc', name: 'Local Snack', source: 'custom' })
     })
   })
 

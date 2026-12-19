@@ -293,6 +293,184 @@ paths:
                       type: object
               example: { results: [] }
 
+  /api/nutrition/off:
+    get:
+      tags: [meta]
+      operationId: searchOpenFoodFacts
+      summary: Open Food Facts product search proxy
+      description: |
+        Proxy endpoint for searching packaged foods on Open Food Facts with Turkey
+        market prioritization when `lc=tr` and in-memory 24-hour caching.
+      security: []
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+          description: Food search query
+        - name: lc
+          in: query
+          required: false
+          schema:
+            type: string
+            default: tr
+          description: Locale code used for localized product names and regional search
+      responses:
+        '200':
+          description: Search results from Open Food Facts
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  results:
+                    type: array
+                    items:
+                      type: object
+                  cached:
+                    type: boolean
+              example: { results: [] }
+
+  /api/nutrition/ai-models:
+    post:
+      tags: [meta]
+      operationId: listNutritionAiModels
+      summary: List available models for a Nutrition AI provider
+      description: |
+        Lists available models for either a supplied BYOK provider API key or the
+        server's configured AI Coach adapter.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                provider: { type: string }
+                apiKey: { type: string }
+                baseUrl: { type: string }
+                model: { type: string }
+      responses:
+        '200':
+          description: Available model identifiers
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  models:
+                    type: array
+                    items: { type: string }
+        '400':
+          description: AI provider not configured
+        '502':
+          description: Failed to list models from provider
+
+  /api/nutrition/ai-analyze:
+    post:
+      tags: [meta]
+      operationId: analyzeNutritionWithAi
+      summary: Holistic nutrition, training, body, and recovery AI analysis
+      description: |
+        Interprets the supplied health telemetry context (workouts, nutrition, body
+        measurements, sleep, HR, HRV, steps) via a BYOK AI provider or the server Coach.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [question, context]
+              properties:
+                question: { type: string }
+                context: { type: object }
+                lang: { type: string, enum: [tr, en] }
+                provider: { type: string }
+                apiKey: { type: string }
+                baseUrl: { type: string }
+                model: { type: string }
+      responses:
+        '200':
+          description: Structured AI holistic health analysis
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  summary: { type: string }
+                  analysis: { type: string }
+                  sections:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        title: { type: string }
+                        insight: { type: string }
+                  tips:
+                    type: array
+                    items: { type: string }
+                  recommendedGoals:
+                    type: object
+                    nullable: true
+                    properties:
+                      kcal: { type: number }
+                      protein: { type: number }
+                      carbs: { type: number }
+                      fat: { type: number }
+                      reason: { type: string }
+                  provider: { type: string }
+                  model: { type: string }
+        '400':
+          description: Missing question/context or unconfigured AI provider
+        '502':
+          description: Upstream AI provider error
+        '504':
+          description: Upstream AI request timed out
+
+  /api/nutrition/parse-text:
+    post:
+      tags: [meta]
+      operationId: parseNutritionText
+      summary: Parse natural-language meal text into foods and macros
+      description: |
+        Converts a free-text meal description into structured food items with estimated
+        grams and per-100g nutritional breakdown using the active AI provider. Returns
+        `fallback: true` when no AI provider is configured or parsing yields no items.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [text]
+              properties:
+                text: { type: string }
+                lang: { type: string, enum: [tr, en] }
+                provider: { type: string }
+                apiKey: { type: string }
+                baseUrl: { type: string }
+                model: { type: string }
+      responses:
+        '200':
+          description: Parsed food items or fallback flag
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  fallback: { type: boolean }
+                  source: { type: string }
+                  items:
+                    type: array
+                    items:
+                      type: object
+        '400':
+          description: Missing meal text
+
   /api/config:
     get:
       tags: [meta]

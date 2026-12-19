@@ -97,26 +97,3 @@ describe('App icon row in Look & Home', () => {
     expect(picker()).toBe(false)
   })
 })
-
-describe('Seasonal themes: the Halloween icon shortcut', () => {
-  it.each(['ios', 'android'])('shows on the phone while Halloween is on and opens the picker (%s)', async platform => {
-    globalThis.Capacitor = { getPlatform: () => platform }
-    await mount('themes')
-    expect(shortcut()).toBeTruthy()
-    await act(async () => { shortcut().click() })
-    expect(mocks.nav).toHaveBeenCalledWith('/settings/look', { state: { find: 'App icon' } })
-  })
-
-  it('stays away when Halloween is off', async () => {
-    mocks.S.seasonal = { halloween: 'off' }
-    await mount('themes')
-    expect(shortcut()).toBeFalsy()
-  })
-
-  it('stays away on the web', async () => {
-    mocks.MOBILE = false
-    delete globalThis.Capacitor
-    await mount('themes')
-    expect(shortcut()).toBeFalsy()
-  })
-})

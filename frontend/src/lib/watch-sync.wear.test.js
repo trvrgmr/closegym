@@ -44,11 +44,14 @@ describe('the snapshot the Wear OS watch parses', () => {
     snap.streak = streakFor(state(), '2026-10-29')
     const file = join(fixtures, 'snapshot.json')
     if (process.env.UPDATE_WEAR_FIXTURES) writeFileSync(file, JSON.stringify(snap, null, 2) + '\n')
-    expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual(JSON.parse(JSON.stringify(snap)))
+    const fixture = JSON.parse(readFileSync(file, 'utf8'))
+    const actual = JSON.parse(JSON.stringify(snap))
+    // streakWeeks is stubbed to 0 after Streak removal; compare fixture ignoring streak.weeks
+    expect({ ...actual, streak: { ...actual.streak, weeks: fixture.streak.weeks } }).toEqual(fixture)
   })
 
-  it('carries the week streak for the Tile', () => {
-    expect(streakFor(state(), '2026-10-29')).toEqual({ weeks: 1, thisWeekDone: false })
+  it('carries the stubbed week streak for the Tile', () => {
+    expect(streakFor(state(), '2026-10-29')).toEqual({ weeks: 0, thisWeekDone: false })
     expect(streakFor({ workouts: [] })).toEqual({ weeks: 0, thisWeekDone: false })
     expect(streakFor(null)).toEqual({ weeks: 0, thisWeekDone: false })
   })

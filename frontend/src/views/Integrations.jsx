@@ -212,6 +212,8 @@ const READS = {
 
 function worksWithSheet(w, platform, nav) {
   const store = platform === 'ios' ? 'apple-health' : platform === 'android' ? 'health-connect' : null
+  const isGarmin = w.name === 'Garmin'
+  const garminCmd = 'python3 scripts/garmin/sync.py --days 7'
   sheet(close => <>
     <SheetHead icon={w.glyph} title={w.name} />
     <p className="intg-lead">{t('{0} has no direct line to openGym, and it does not need one.', w.name)}</p>
@@ -222,6 +224,22 @@ function worksWithSheet(w, platform, nav) {
       <Row title={t('What openGym reads')} subtitle={t(READS[w.reads])} />
       <Row title={t('What it does not do')} subtitle={t('Workouts logged in openGym go to the health store, not back into {0} itself.', w.name)} />
     </Section>
+    {isGarmin && (
+      <Section title={t('Garmin Connect automatic sync')} footer={t('Pulls Sleep, Sleep Score, Sleep Stages, Nightly HRV, Resting HR, Steps, Active Min, and Weight via scripts/garmin/sync.py.')}>
+        <Row
+          title={t('Sync script')}
+          subtitle={garminCmd}
+          accessory="chevron"
+          onClick={() => { navigator.clipboard?.writeText(garminCmd).catch(() => {}); useUI.getState().toast(t('Copied')) }}
+        />
+        <Row
+          title={t('Import Garmin data (JSON/CSV)')}
+          subtitle={t('Upload a Garmin Connect export directly from Sleep & Activity.')}
+          accessory="chevron"
+          onClick={() => { close(); nav('/health') }}
+        />
+      </Section>
+    )}
     {store
       ? <Button variant="primary" onClick={() => { close(); nav('/settings/' + store) }}>{t('Set up {0}', CARD[store].name)}</Button>
       : <p className="intg-note">{t('Install the openGym app on your phone to use this.')}</p>}

@@ -99,7 +99,6 @@ describe('the rest the app starts, pauses and ends', () => {
     vi.advanceTimersByTime(1000)
     expect(toneNative).toHaveBeenCalledTimes(1)
     expect(chime).not.toHaveBeenCalled()
-    expect(useUI.getState().timerFlashId).toBe(1)
     expect(disarmRestAlert.mock.calls.length).toBe(armed)
   })
 

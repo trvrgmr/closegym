@@ -29,7 +29,13 @@ import {
   upsertCustomFood,
   logMealTemplate,
 } from '../lib/nutrition.js'
-import { cacheFoodItem, lookupBarcode, searchExternalFoods } from '../lib/food-lookup.js'
+import {
+  cacheFoodItem,
+  findCustomFoodByBarcode,
+  lookupBarcode,
+  normalizeBarcode,
+  searchExternalFoods,
+} from '../lib/food-lookup.js'
 import { parseMealText } from '../lib/nutrition-text-parser.js'
 import { useStore } from '../store/useStore.js'
 import { useUI } from '../store/useUI.js'
@@ -59,6 +65,7 @@ function mealTintOf(key) {
 }
 
 export function sourceBadgeOf(source) {
+  if (source === 'custom') return t('My foods')
   if (source === 'diyetkolik') return t('Diyetkolik')
   if (source === 'usda') return t('USDA')
   if (source === 'builtin') return t('Built-in')
@@ -145,6 +152,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
   const [sourceFilter, setSourceFilter] = useState('all')
   const [scanning, setScanning] = useState(false)
   const [manualBarcode, setManualBarcode] = useState('')
+  const [barcodeNotFound, setBarcodeNotFound] = useState(null)
   const [externalHits, setExternalHits] = useState([])
   const [searching, setSearching] = useState(false)
 
@@ -240,6 +248,14 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
       ctrl.abort()
     }
   }, [query, freqMap])
+
+  const availableSources = useMemo(() => {
+    const s = new Set()
+    for (const h of externalHits) {
+      if (h.source) s.add(h.source)
+    }
+    return ['all', ...s]
+  }, [externalHits])
 
   // ---- Edit existing meal entry (gram-only) ----
   if (entry) {
@@ -429,21 +445,39 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
     )
   }
 
+  const openCustomFoodForm = ({ prefillBarcode = '', prefillName = '' } = {}) => {
+    const cleanBc = normalizeBarcode(prefillBarcode)
+    setName(prefillName)
+    setServing('100 g')
+    setBarcode(cleanBc)
+    setKcal(0)
+    setProtein(0)
+    setCarbs(0)
+    setFat(0)
+    setSaveCustom(Boolean(cleanBc))
+    setBarcodeNotFound(null)
+    setMode('quick')
+  }
+
   // ---- Barcode scanner + Manual barcode lookup ----
   if (scanning) {
     const handleBarcodeFound = async ({ value }) => {
-      const code = String(value || '').trim()
+      const code = normalizeBarcode(value)
       if (!code) return
       setScanning(false)
-      useUI.getState().toast(t('Scanning barcode...'))
-      const match = await lookupBarcode(code, savedFoods)
+      setManualBarcode('')
+      setBarcodeNotFound(null)
+      const instantCustom = findCustomFoodByBarcode(code, savedFoods)
+      if (!instantCustom) {
+        useUI.getState().toast(t('Scanning barcode...'))
+      }
+      const match = await lookupBarcode(code, savedFoods, undefined, uiLang)
       if (match) {
         setupPick(match)
         setMode('library')
       } else {
-        setBarcode(code)
-        setSaveCustom(true)
-        setMode('quick')
+        setBarcodeNotFound(code)
+        setMode('library')
         useUI.getState().toast(t('Barcode not found'))
       }
     }
@@ -458,6 +492,12 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           <TextField
             value={manualBarcode}
             onChange={e => setManualBarcode(e.target.value)}
+            onKeyDown={e => {
+              if (e.key === 'Enter' && manualBarcode.trim()) {
+                e.preventDefault()
+                handleBarcodeFound({ value: manualBarcode })
+              }
+            }}
             inputMode="numeric"
             placeholder={t('Or enter barcode number')}
             aria-label={t('Barcode number')}
@@ -490,7 +530,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
         ...(food.id ? { foodId: food.id } : {}),
       })
     })
-    cacheFoodItem(food)
+    if (food.source !== 'custom') cacheFoodItem(food)
     useUI.getState().toast(t('Added to {0}', mealLabelOf(meal)))
     if (keepOpen) {
       setSessionAdded(prev => [...prev, { name: food.name, kcal: scaled.kcal }])
@@ -548,19 +588,21 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
     cleanMacro(carbs) > 0 ||
     cleanMacro(fat) > 0
 
-  const commitQuickAdd = (isQuickMacroOnly = false) => {
+  const commitQuickAdd = (isQuickMacroOnly = false, alsoLog = true) => {
     if (!canQuickAdd) return
     const trimmedName = name.trim() || (isQuickMacroOnly ? t('Quick entry') : '')
+    if (!alsoLog && !trimmedName) return
     const parsedG = parseGramsFromServing(serving, null)
     const finalServing = isQuickMacroOnly ? '' : (parsedG ? `${parsedG} g` : serving.trim())
     const cleanC = cleanKcal(kcal)
     const cleanP = cleanMacro(protein)
     const cleanCb = cleanMacro(carbs)
     const cleanF = cleanMacro(fat)
+    const cleanBc = normalizeBarcode(barcode)
 
     useStore.getState().update(s => {
       let savedId = null
-      if (!isQuickMacroOnly && saveCustom && trimmedName) {
+      if (!isQuickMacroOnly && (saveCustom || !alsoLog) && trimmedName) {
         const gBase = parsedG || 100
         const saved = upsertCustomFood(s, {
           name: trimmedName,
@@ -573,7 +615,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
             fat: cleanF,
             gramsPerServing: gBase,
           }),
-          barcode: barcode ? barcode.trim() : null,
+          ...(cleanBc ? { barcode: cleanBc } : {}),
           kcal: cleanC,
           protein: cleanP,
           carbs: cleanCb,
@@ -581,19 +623,28 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
         })
         savedId = saved?.id || null
       }
-      addMealEntry(s, dateISO, meal, {
-        name: trimmedName,
-        serving: finalServing,
-        qty: 1,
-        kcal: cleanC,
-        protein: cleanP,
-        carbs: cleanCb,
-        fat: cleanF,
-        ...(savedId ? { foodId: savedId } : {}),
-      })
+      if (alsoLog) {
+        addMealEntry(s, dateISO, meal, {
+          name: trimmedName,
+          serving: finalServing,
+          qty: 1,
+          kcal: cleanC,
+          protein: cleanP,
+          carbs: cleanCb,
+          fat: cleanF,
+          ...(savedId ? { foodId: savedId } : {}),
+        })
+      }
     })
-    useUI.getState().toast(t('Added to {0}', mealLabelOf(meal)))
-    close?.()
+    if (alsoLog) {
+      useUI.getState().toast(t('Added to {0}', mealLabelOf(meal)))
+      close?.()
+    } else {
+      useUI.getState().toast(t('Food saved'))
+      setBarcode('')
+      setQuery('')
+      setMode('library')
+    }
   }
 
   // ---- AI Text-to-food handlers ----
@@ -684,10 +735,28 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
 
   // ---- Filtering for Library mode ----
   const qNorm = foldTurkish(query.trim())
-  const matchSaved = f => !qNorm || foldTurkish(f.name).includes(qNorm) || foldTurkish(f.serving).includes(qNorm)
+  const qBc = normalizeBarcode(query)
+  const matchSaved = f => {
+    if (!qNorm) return true
+    if (foldTurkish(f.name).includes(qNorm) || foldTurkish(f.serving).includes(qNorm)) return true
+    if (f.brand && foldTurkish(f.brand).includes(qNorm)) return true
+    if (qBc && f.barcode && normalizeBarcode(f.barcode).includes(qBc)) return true
+    return false
+  }
   const filteredSaved = savedFoods.filter(matchSaved)
+  const favoriteFoods = filteredSaved.filter(f => f.fav)
+  const otherSavedFoods = filteredSaved.filter(f => !f.fav)
   const filteredRecent = recentFoods.filter(matchSaved)
-  const mealFrequents = !qNorm && category === 'all' ? frequentFoodsForMeal(S, meal, 5) : []
+  const shownTopKeys = new Set([
+    ...favoriteFoods.map(f => (f.id ? `id:${f.id}` : `n:${foldTurkish(f.name)}`)),
+    ...filteredRecent.map(f => (f.foodId ? `id:${f.foodId}` : `n:${foldTurkish(f.name)}`)),
+  ])
+  const mealFrequents = !qNorm && category === 'all'
+    ? frequentFoodsForMeal(S, meal, 6).filter(f => {
+        const key = f.foodId || f.id ? `id:${f.foodId || f.id}` : `n:${foldTurkish(f.name)}`
+        return !shownTopKeys.has(key) && !shownTopKeys.has(`n:${foldTurkish(f.name)}`)
+      })
+    : []
   const categoryItems = !qNorm && category !== 'all'
     ? searchBuiltinFoods('', uiLang, 24, { category, freqMap }).map(h => ({
         ...h,
@@ -695,14 +764,6 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
         ...scaleFoodGrams(h, defaultGramsOf(h)),
       }))
     : []
-
-  const availableSources = useMemo(() => {
-    const s = new Set()
-    for (const h of externalHits) {
-      if (h.source) s.add(h.source)
-    }
-    return ['all', ...s]
-  }, [externalHits])
 
   const visibleExternalHits = sourceFilter === 'all'
     ? externalHits
@@ -801,11 +862,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
               size="sm"
               variant="tinted"
               type="button"
-              onClick={() => {
-                setName(query.trim())
-                setServing('100 g')
-                setMode('quick')
-              }}
+              onClick={() => openCustomFoodForm({ prefillBarcode: '', prefillName: query.trim() })}
               aria-label={t('Create custom food')}
             >
               <Icon name="plus" />
@@ -939,6 +996,53 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
             </div>
           )}
 
+          {barcodeNotFound && (
+            <div className="nutr-pick-panel" data-barcode-not-found role="status">
+              <div className="nutr-pick-hd">
+                <div className="nutr-pick-title">
+                  <div className="nutr-item-t">
+                    <b>{t('Barcode not found')}</b>
+                    <span className="nutr-source-badge">{barcodeNotFound}</span>
+                  </div>
+                  <div className="nutr-item-s">
+                    {t('No product matched this barcode. Save it to your foods for instant offline scans.')}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="iconbtn"
+                  onClick={() => setBarcodeNotFound(null)}
+                  aria-label={t('Dismiss')}
+                >
+                  <Icon name="xmark" />
+                </button>
+              </div>
+              <div className="row gap-2">
+                <Button
+                  variant="primary"
+                  icon="plus"
+                  type="button"
+                  data-save-barcode-food
+                  onClick={() => openCustomFoodForm({ prefillBarcode: barcodeNotFound, prefillName: query.trim() })}
+                  style={{ flex: 1 }}
+                >
+                  {t('Save custom food with this barcode')}
+                </Button>
+                <Button
+                  variant="tinted"
+                  icon="qr"
+                  type="button"
+                  onClick={() => {
+                    setBarcodeNotFound(null)
+                    setScanning(true)
+                  }}
+                >
+                  {t('Scan again')}
+                </Button>
+              </div>
+            </div>
+          )}
+
           {picked && previewPicked && (
             <div className="nutr-pick-panel" data-pick-panel>
               <div className="nutr-pick-hd">
@@ -1056,15 +1160,6 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           )}
 
           <div className="nutr-library">
-            {visibleExternalHits.length > 0 && (
-              <div>
-                <div className="sect-t">{t('Search results')}</div>
-                <div className="nutr-food-list">
-                  {visibleExternalHits.map(f => renderFoodCandidate(f, f.id || f.name))}
-                </div>
-              </div>
-            )}
-
             {categoryItems.length > 0 && (
               <div>
                 <div className="sect-t">{categoryLabelOf(category)}</div>
@@ -1074,8 +1169,29 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
               </div>
             )}
 
+            {favoriteFoods.length > 0 && category === 'all' && (
+              <div data-section="favorites">
+                <div className="sect-t">{t('Favourites')}</div>
+                <div className="nutr-food-list">
+                  {favoriteFoods.map(f => renderFoodCandidate(f, `fav:${f.id}`))}
+                </div>
+              </div>
+            )}
+
+            {!qNorm && filteredRecent.length > 0 && category === 'all' && (
+              <div data-section="recent" className={favoriteFoods.length > 0 ? 'nutr-mt' : ''}>
+                <div className="sect-t">{t('Recent')}</div>
+                <div className="nutr-food-list">
+                  {filteredRecent.map((f, i) => renderFoodCandidate(f, `r:${f.foodId || f.name}:${i}`))}
+                </div>
+              </div>
+            )}
+
             {mealFrequents.length > 0 && (
-              <div>
+              <div
+                data-section="frequent"
+                className={favoriteFoods.length > 0 || filteredRecent.length > 0 ? 'nutr-mt' : ''}
+              >
                 <div className="sect-t">{t('Frequent in {0}', mealLabelOf(meal))}</div>
                 <div className="nutr-food-list">
                   {mealFrequents.map((f, i) => renderFoodCandidate(f, `mf:${f.id || f.name}:${i}`))}
@@ -1083,20 +1199,38 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
               </div>
             )}
 
-            {filteredSaved.length > 0 && category === 'all' && (
-              <div className={visibleExternalHits.length > 0 || mealFrequents.length > 0 ? 'nutr-mt' : ''}>
+            {otherSavedFoods.length > 0 && category === 'all' && (
+              <div
+                data-section="saved"
+                className={favoriteFoods.length > 0 || (!qNorm && filteredRecent.length > 0) || mealFrequents.length > 0 ? 'nutr-mt' : ''}
+              >
                 <div className="sect-t">{t('Saved foods')}</div>
                 <div className="nutr-food-list">
-                  {filteredSaved.map(f => renderFoodCandidate(f, `s:${f.id}`))}
+                  {otherSavedFoods.map(f => renderFoodCandidate(f, `s:${f.id}`))}
                 </div>
               </div>
             )}
 
-            {filteredRecent.length > 0 && category === 'all' && (
-              <div className={visibleExternalHits.length > 0 || filteredSaved.length > 0 || mealFrequents.length > 0 ? 'nutr-mt' : ''}>
+            {qNorm && filteredRecent.length > 0 && category === 'all' && (
+              <div
+                data-section="recent"
+                className={favoriteFoods.length > 0 || otherSavedFoods.length > 0 ? 'nutr-mt' : ''}
+              >
                 <div className="sect-t">{t('Recent')}</div>
                 <div className="nutr-food-list">
                   {filteredRecent.map((f, i) => renderFoodCandidate(f, `r:${f.foodId || f.name}:${i}`))}
+                </div>
+              </div>
+            )}
+
+            {visibleExternalHits.length > 0 && (
+              <div
+                data-section="results"
+                className={favoriteFoods.length > 0 || otherSavedFoods.length > 0 || filteredRecent.length > 0 ? 'nutr-mt' : ''}
+              >
+                <div className="sect-t">{t('Search results')}</div>
+                <div className="nutr-food-list">
+                  {visibleExternalHits.map(f => renderFoodCandidate(f, f.id || f.name))}
                 </div>
               </div>
             )}
@@ -1111,11 +1245,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
                   variant="tinted"
                   icon="plus"
                   type="button"
-                  onClick={() => {
-                    setName(query.trim())
-                    setServing('100 g')
-                    setMode('quick')
-                  }}
+                  onClick={() => openCustomFoodForm({ prefillBarcode: '', prefillName: query.trim() })}
                 >
                   {t('Create custom food')}
                 </Button>
@@ -1128,11 +1258,7 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
                   variant="plain"
                   className="dim small"
                   type="button"
-                  onClick={() => {
-                    setName(query.trim())
-                    setServing('100 g')
-                    setMode('quick')
-                  }}
+                  onClick={() => openCustomFoodForm({ prefillBarcode: '', prefillName: query.trim() })}
                 >
                   <Icon name="plus" />
                   <span>{t('Create custom food')}</span>
@@ -1347,6 +1473,15 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
             aria-label={t('Serving size')}
           />
 
+          <label className="sect-t nutr-mt">{t('Barcode (optional)')}</label>
+          <TextField
+            value={barcode}
+            onChange={e => setBarcode(e.target.value)}
+            inputMode="numeric"
+            placeholder={t('e.g. 8690000000000')}
+            aria-label={t('Barcode (optional)')}
+          />
+
           <div className="nutr-form-grid nutr-mt">
             <div className="nutr-num-cell">
               <label className="nutr-num-lbl">{t('Calories')} (kcal)</label>
@@ -1385,9 +1520,14 @@ export default function NutritionFoodSheet({ dateISO, initialMeal = 'breakfast',
           </div>
 
           <div className="nutr-sheet-actions">
-            <Button variant="primary" type="button" onClick={() => commitQuickAdd(false)} disabled={!canQuickAdd}>
+            <Button variant="primary" type="button" onClick={() => commitQuickAdd(false, true)} disabled={!canQuickAdd}>
               {t('Add to {0}', mealLabelOf(meal))}
             </Button>
+            {saveCustom && Boolean(name.trim()) && (
+              <Button variant="tinted" type="button" onClick={() => commitQuickAdd(false, false)}>
+                {t('Save food only')}
+              </Button>
+            )}
           </div>
         </div>
       )}

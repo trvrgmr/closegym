@@ -136,9 +136,15 @@ export function buildRealisticTestState(now = new Date()) {
         ? Math.round(15 + r() * 15)
         : Math.round(35 + r() * 50)
       const energy = badNight ? 2 : (sleepHours >= 7.4 ? 4 : 3)
+      const hrv = badNight
+        ? Math.round(38 + r() * 10)
+        : Math.round(56 + r() * 18)
+      const restingHr = badNight
+        ? Math.round(60 + r() * 6)
+        : Math.round(52 + r() * 6)
       wellness = isToday
-        ? { sleepHours: 7.2, sleepQuality: 4, steps: 6450, activeMin: 40, energy: 4 }
-        : { sleepHours, sleepQuality, steps, activeMin, energy }
+        ? { sleepHours: 7.7, sleepQuality: 4, steps: 8420, activeMin: 48, energy: 4, hrv: 64, restingHr: 54 }
+        : { sleepHours, sleepQuality, steps, activeMin, energy, hrv, restingHr }
     }
 
     // Daily nutrition & hydration

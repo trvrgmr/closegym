@@ -850,4 +850,76 @@ describe('Nutrition view, food logging, goals & history flows', () => {
     expect(resCard.textContent).toContain('Sleep & Activity')
     expect(resCard.textContent).toContain('Aim for 8,000+ steps today.')
   })
+
+  it('provides a 1-tap Copy yesterday button that appends cleanly when today has meals and supports Undo', () => {
+    const today = todayISO()
+    const yesterday = shiftISO(today, -1)
+    const tomorrow = shiftISO(today, 1)
+
+    // No yesterday meals -> Copy yesterday is hidden
+    renderApp()
+    expect(host.querySelector('[data-copy-yesterday]')).toBeNull()
+
+    // Log meals for yesterday AND an initial coffee for today
+    act(() => {
+      useStore.getState().update(s => {
+        addMealEntry(s, yesterday, 'breakfast', { name: 'Menemen', kcal: 380, protein: 22, carbs: 14, fat: 26 })
+        addMealEntry(s, yesterday, 'lunch', { name: 'Tavuk Pilav', kcal: 620, protein: 48, carbs: 72, fat: 12 })
+        addMealEntry(s, today, 'breakfast', { name: 'Black Coffee', kcal: 15, protein: 0, carbs: 2, fat: 0 })
+      })
+    })
+    renderApp()
+
+    const copyBtn = host.querySelector('[data-copy-yesterday]')
+    expect(copyBtn).not.toBeNull()
+    expect(copyBtn.textContent).toContain('Copy yesterday')
+    expect(copyBtn.textContent).toContain('1,000 kcal')
+
+    // Click 1-tap Copy yesterday -> appends yesterday's meals without overwriting Black Coffee
+    act(() => {
+      copyBtn.click()
+    })
+    expect(host.querySelector('#toast .toast-msg')?.textContent).toBe('Copied from yesterday')
+    const todayAfter = nutritionDay(useStore.getState().S, today)
+    expect(todayAfter.meals.breakfast.map(x => x.name)).toEqual(['Black Coffee', 'Menemen'])
+    expect(todayAfter.meals.lunch.map(x => x.name)).toEqual(['Tavuk Pilav'])
+    expect(dayTotals(todayAfter).kcal).toBe(1015)
+
+    // Undo removes only the copied items, keeping Black Coffee
+    act(() => {
+      host.querySelector('#toast .toast-act').click()
+    })
+    const todayUndone = nutritionDay(useStore.getState().S, today)
+    expect(todayUndone.meals.breakfast.map(x => x.name)).toEqual(['Black Coffee'])
+    expect(todayUndone.meals.lunch).toHaveLength(0)
+
+    // Individual meal-slot append copy when Breakfast already has Black Coffee
+    act(() => {
+      host.querySelector('[data-copy-yesterday-meal="breakfast"]').click()
+    })
+    expect(nutritionDay(useStore.getState().S, today).meals.breakfast.map(x => x.name)).toEqual([
+      'Black Coffee',
+      'Menemen',
+    ])
+
+    // Navigating to Yesterday hides Copy yesterday; navigating to Tomorrow shows Copy yesterday
+    act(() => {
+      host.querySelector('button[aria-label="Previous day"]').click()
+    })
+    expect(host.querySelector('[data-copy-yesterday]')).toBeNull()
+
+    act(() => {
+      host.querySelector('button[aria-label="Next day"]').click()
+    })
+    act(() => {
+      host.querySelector('button[aria-label="Next day"]').click()
+    })
+    expect(host.querySelector('.nutr-hday.sel')?.getAttribute('data-hist-date') || tomorrow).toBe(tomorrow)
+    const copyFromTomorrow = host.querySelector('[data-copy-yesterday]')
+    expect(copyFromTomorrow).not.toBeNull()
+    act(() => {
+      copyFromTomorrow.click()
+    })
+    expect(dayTotals(nutritionDay(useStore.getState().S, tomorrow)).kcal).toBe(1000)
+  })
 });

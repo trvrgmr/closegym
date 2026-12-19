@@ -29,6 +29,7 @@ import {
   formatEntryServing,
   mealTemplatesOf,
   mealTotals,
+  normalizeWellness,
   nutritionDay,
   nutritionGoalsOf,
   nutritionHistoryWindow,
@@ -36,6 +37,18 @@ import {
   waterOfDay,
   wellnessOfDay,
 } from '../../frontend/src/lib/nutrition.js'
+
+const biometricWellnessOfDay = (S, dateISO) => {
+  const base = wellnessOfDay(S, dateISO)
+  const extra = normalizeWellness({ ...(S?.nutritionLogs?.[dateISO]?.wellness || {}), ...(S?.biometrics?.[dateISO] || {}) })
+  if (!extra) return base
+  return {
+    ...base,
+    ...(extra.hrv != null ? { hrv: extra.hrv } : {}),
+    ...(extra.restingHr != null ? { restingHr: extra.restingHr } : {}),
+    ...(extra.sleepScore != null ? { sleepScore: extra.sleepScore } : {}),
+  }
+}
 
 /* ---------- helpers ---------- */
 
@@ -792,7 +805,7 @@ export const getNutritionDay = {
     const day = nutritionDay(S, iso)
     const totals = dayTotals(day)
     const waterMl = waterOfDay(S, iso)
-    const wellness = wellnessOfDay(S, iso)
+    const wellness = biometricWellnessOfDay(S, iso)
 
     const remaining = {
       kcal: Math.max(0, goals.kcal - totals.kcal),
@@ -881,7 +894,7 @@ export const getNutritionSummary = {
         fat: d.fat,
         over_target: d.over,
         water_ml: waterOfDay(S, d.date),
-        wellness: wellnessOfDay(S, d.date),
+        wellness: biometricWellnessOfDay(S, d.date),
       })),
       meal_templates: mealTemplatesOf(S).map(tpl => ({
         name: tpl.name,
@@ -938,12 +951,12 @@ export const getHealthOverview = {
       return dec === 0 ? Math.round(m) : Math.round(m * 10) / 10
     }
     const wellnessRows = win.map(d => {
-      const w = wellnessOfDay(S, d.date)
+      const w = biometricWellnessOfDay(S, d.date)
       const waterMl = waterOfDay(S, d.date)
       return { date: d.date, ...w, water_ml: waterMl }
     })
     const loggedWellness = wellnessRows.filter(
-      r => r.sleepHours != null || r.sleepQuality != null || r.steps != null || r.activeMin != null || r.energy != null || r.water_ml > 0
+      r => r.sleepHours != null || r.sleepQuality != null || r.steps != null || r.activeMin != null || r.energy != null || r.hrv != null || r.restingHr != null || r.sleepScore != null || r.water_ml > 0
     )
     const formatDayNote = val => {
       if (typeof val === 'string') return val.trim().slice(0, 300)
@@ -1014,7 +1027,7 @@ export const getHealthOverview = {
         },
       },
       wellness: {
-        today: wellnessOfDay(S, endDate),
+        today: biometricWellnessOfDay(S, endDate),
         averages: {
           sleep_hours: avgWellnessField(wellnessRows.map(r => r.sleepHours), 1),
           sleep_quality: avgWellnessField(wellnessRows.map(r => r.sleepQuality), 1),
@@ -1022,6 +1035,9 @@ export const getHealthOverview = {
           active_min: avgWellnessField(wellnessRows.map(r => r.activeMin), 0),
           energy: avgWellnessField(wellnessRows.map(r => r.energy), 1),
           water_ml: avgWellnessField(wellnessRows.map(r => r.water_ml), 0),
+          ...(avgWellnessField(wellnessRows.map(r => r.hrv), 1) != null ? { hrv: avgWellnessField(wellnessRows.map(r => r.hrv), 1) } : {}),
+          ...(avgWellnessField(wellnessRows.map(r => r.restingHr), 1) != null ? { resting_hr: avgWellnessField(wellnessRows.map(r => r.restingHr), 1) } : {}),
+          ...(avgWellnessField(wellnessRows.map(r => r.sleepScore), 0) != null ? { sleep_score: avgWellnessField(wellnessRows.map(r => r.sleepScore), 0) } : {}),
         },
         history: loggedWellness,
         day_notes: dayNotes,

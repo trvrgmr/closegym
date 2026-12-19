@@ -55,7 +55,7 @@ let lastEnOnly = undefined
 export async function setLang(l, showEn, enOnly) {
   if (!LANGS[l]) l = 'en'
   const show = showEn !== false
-  const only = enOnly === true
+  const only = enOnly === undefined ? baseLang(l) === 'tr' : enOnly === true
   // Both display switches participate in the early-exit, so toggling the parens or the
   // English-only switch re-applies state even when l did not change.
   if (l === getLang() && getVersion() > 0 && show === lastShowEn && only === lastEnOnly) return

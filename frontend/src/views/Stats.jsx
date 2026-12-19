@@ -16,7 +16,7 @@ import { wrappedYears } from '../lib/wrapped.js'
 import { openWrapped } from '../lib/wrapped-ui.js'
 import { reportSheet } from '../components/ReportSheet.jsx'
 import { muscleTargetsSheet } from '../components/WeeklySets.jsx'
-import { TARGET_MUSCLES, targetOf, statusOf } from '../lib/muscle-targets.js'
+import { TARGET_MUSCLES, targetOf, statusOf, weeklyMuscleSets } from '../lib/muscle-targets.js'
 import { BarRow, StackBar, ChartLegend } from '../components/StatBars.jsx'
 import { StrengthLevelsCard } from '../components/StrengthLevel.jsx'
 import BodyMap, { BodyMapLegend } from '../components/BodyMap.jsx'
@@ -40,6 +40,7 @@ import { tappable } from '../lib/use-sheet-keyboard.js'
 import { isWarmupRow } from '../lib/workout-model.js'
 import { exView, exUnitOf, shownWeight } from '../lib/ex-unit.js'
 import { isOn } from '../lib/modules.js'
+import { normalizeWellness, shiftISO } from '../lib/nutrition.js'
 
 // Set 1 to 5 on the per-set chart — system colours, so each line keeps its hue in dark mode.
 const SET_COLORS = ['var(--blue)', 'var(--green)', 'var(--orange)', 'var(--purple)', 'var(--pink)']
@@ -546,6 +547,149 @@ export function StatsIndex({ sections }) {
   </nav>
 }
 
+// Level 3: concise Effective reps & Volume landmarks card inside Lifts.
+function EvidenceInsightsCard({ S }) {
+  const today = todayISO()
+  const ws = weekStartOf(S)
+  const wk = weekKey(today, ws)
+  const workouts = Array.isArray(S?.workouts) ? S.workouts : []
+  const weekWorkouts = workouts.filter(w => workoutDay(w) && weekKey(workoutDay(w), ws) === wk)
+  const kind = displayScale(S)
+  const hd = scaleName(kind)
+
+  let totalSets = 0
+  let hardSets = 0
+  let effectiveReps = 0
+  const ratedRirs = []
+  for (const w of weekWorkouts) {
+    for (const entry of w?.entries || []) {
+      for (const s of entry?.sets || []) {
+        if (s?.done !== true || isWarmupRow(s)) continue
+        totalSets += 1
+        const rir = rirOf(s)
+        if (rir != null) {
+          ratedRirs.push(rir)
+          if (isHardSet(s)) hardSets += 1
+          if (rir <= 4) {
+            const reps = completedRepsOf(s) || Number(s.r) || 5
+            effectiveReps += Math.min(reps, Math.max(0, Math.round(5 - rir)))
+          }
+        }
+      }
+    }
+  }
+  const avgRirVal = ratedRirs.length ? ratedRirs.reduce((a, b) => a + b, 0) / ratedRirs.length : null
+  const muscleRows = weeklyMuscleSets(S, today).filter(r => r.sets > 0)
+  const under = muscleRows.filter(r => r.sets < 6)
+  const optimal = muscleRows.filter(r => r.sets >= 10 && r.sets <= 20)
+  const high = muscleRows.filter(r => r.sets > 20)
+  const fmtMuscles = list => list.slice(0, 3).map(r => `${t(MUSCLE_NAME[r.slug])} (${fmtNum(r.sets)})`).join(', ')
+
+  return <div className="card" data-evidence-insights>
+    <h2>{t('Effective reps & volume landmarks')}</h2>
+    <div className="kpis" style={{ marginBottom: muscleRows.length ? 10 : 0 }}>
+      <div className="tile">
+        <div className="l">{t('Effective reps')}</div>
+        <div className="v">{effectiveReps}</div>
+        <div className="small dim">{t('{0}/{1} hard sets', hardSets, totalSets)}</div>
+      </div>
+      <div className="tile">
+        <div className="l">{t('Avg proximity')}</div>
+        <div className="v">{avgRirVal != null ? `${fmtNum(toScale(kind, avgRirVal))} ${hd}` : '–'}</div>
+        <div className="small dim">{t('this week')}</div>
+      </div>
+    </div>
+    {muscleRows.length === 0 ? (
+      <div className="muted small">{t('No working sets logged this week yet.')}</div>
+    ) : (
+      <div className="small" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+        {under.length > 0 && <div><span className="dim">{t('Under-stimulated (< 6 sets):')} </span><b>{fmtMuscles(under)}</b></div>}
+        {optimal.length > 0 && <div><span className="dim">{t('Optimal (10–20 sets):')} </span><b>{fmtMuscles(optimal)}</b></div>}
+        {high.length > 0 && <div><span className="dim">{t('High (> 20 sets):')} </span><b>{fmtMuscles(high)}</b></div>}
+        {!under.length && !optimal.length && !high.length && (
+          <div className="dim">{t('Trained muscles sit between 6 and 9 weekly sets – room to build toward 10–20.')}</div>
+        )}
+      </div>
+    )}
+  </div>
+}
+
+// Level 4: 7-day Biometric Recovery Synthesis (Sleep, HRV, Resting HR, Steps + training load & deload signal).
+function readDayBiometrics(S, dateISO) {
+  const merged = {
+    ...(S?.nutritionLogs?.[dateISO]?.wellness || {}),
+    ...(S?.wellness?.[dateISO] || {}),
+    ...(S?.biometricLogs?.[dateISO] || {}),
+    ...(S?.biometrics?.[dateISO] || {}),
+  }
+  return normalizeWellness(merged)
+}
+
+function avgField(days, field) {
+  const vals = days.map(d => Number(d?.[field])).filter(v => Number.isFinite(v) && v > 0)
+  return vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : null
+}
+
+function BiometricRecoveryCard({ S }) {
+  const today = todayISO()
+  const curDays = Array.from({ length: 7 }, (_, i) => readDayBiometrics(S, shiftISO(today, -i))).filter(Boolean)
+  const prevDays = Array.from({ length: 7 }, (_, i) => readDayBiometrics(S, shiftISO(today, -(7 + i)))).filter(Boolean)
+
+  const avgSleep = avgField(curDays, 'sleepHours')
+  const avgHrv = avgField(curDays, 'hrv')
+  const avgRhr = avgField(curDays, 'restingHr')
+  const avgSteps = avgField(curDays, 'steps')
+  const prevHrv = avgField(prevDays, 'hrv')
+  const prevRhr = avgField(prevDays, 'restingHr')
+
+  const start7 = shiftISO(today, -6)
+  const workouts = Array.isArray(S?.workouts) ? S.workouts : []
+  const recentWorkouts = workouts.filter(w => { const d = workoutDay(w); return d && d >= start7 && d <= today })
+  let recentSets = 0
+  const rirs = []
+  for (const w of recentWorkouts) {
+    for (const e of w?.entries || []) {
+      for (const s of e?.sets || []) {
+        if (s?.done !== true || isWarmupRow(s)) continue
+        recentSets += 1
+        const r = rirOf(s)
+        if (r != null) rirs.push(r)
+      }
+    }
+  }
+  const avgRecentRir = rirs.length ? rirs.reduce((a, b) => a + b, 0) / rirs.length : null
+
+  const lowSleep = avgSleep != null && avgSleep < 6.5
+  const lowHrv = avgHrv != null && prevHrv != null && avgHrv < prevHrv * 0.9
+  const highRhr = avgRhr != null && prevRhr != null && avgRhr > prevRhr + 4
+  const highLoad = recentSets >= 60 || (avgRecentRir != null && avgRecentRir <= 1.2 && recentSets >= 30)
+  const hasAnyBio = avgSleep != null || avgHrv != null || avgRhr != null || avgSteps != null
+
+  const signal = !hasAnyBio
+    ? { tone: 'neutral', text: t('Log sleep, HRV, resting HR, or steps to unlock recovery cross-analysis.') }
+    : (lowSleep && (lowHrv || highRhr || highLoad)) || (lowHrv && highRhr) || (highLoad && (lowSleep || lowHrv || highRhr))
+      ? { tone: 'warn', text: t('Fatigue signal – consider a deload or lighter volume') }
+      : (lowSleep || lowHrv || highRhr || highLoad)
+        ? { tone: 'caution', text: t('Moderate recovery load – monitor fatigue closely') }
+        : { tone: 'good', text: t('Recovery looks solid – ready for progressive overload') }
+
+  return <div className="card" data-biometric-recovery>
+    <h2>{t('Biometric recovery synthesis')}</h2>
+    <div className="kpis" style={{ marginBottom: 10 }}>
+      <div className="tile"><div className="l">{t('Sleep (7d avg)')}</div><div className="v">{avgSleep != null ? `${fmtNum(Math.round(avgSleep * 10) / 10)} h` : '–'}</div></div>
+      <div className="tile"><div className="l">{t('HRV (7d avg)')}</div><div className="v">{avgHrv != null ? `${Math.round(avgHrv)} ms` : '–'}</div></div>
+      <div className="tile"><div className="l">{t('Resting HR (7d)')}</div><div className="v">{avgRhr != null ? `${Math.round(avgRhr)} bpm` : '–'}</div></div>
+      <div className="tile"><div className="l">{t('Steps (7d avg)')}</div><div className="v">{avgSteps != null ? fmtNum(Math.round(avgSteps)) : '–'}</div></div>
+    </div>
+    <div className="small dim" style={{ marginBottom: 6 }}>
+      {t('{0} workouts · {1} sets (7d)', recentWorkouts.length, recentSets)}
+    </div>
+    <div className="small" data-recovery-signal={signal.tone} style={{ fontWeight: 600, color: signal.tone === 'warn' ? 'var(--red)' : signal.tone === 'caution' ? 'var(--orange)' : signal.tone === 'good' ? 'var(--green)' : 'var(--label-2)' }}>
+      {signal.text}
+    </div>
+  </div>
+}
+
 export default function Stats() {
   const nav = useNavigate()
   const S = useStore(s => s.S)
@@ -995,8 +1139,10 @@ export default function Stats() {
       </> : <div className="muted small">{t('Finish your first workout and your progress curves will show up here.')}</div>}
     </div>
     {(workouts.length > 0 || Object.keys(loadOfWeeklyPlan(S)).length > 0) && <MusclesCard S={S} planFocus={planFocus} />}
+    {workouts.length > 0 && <EvidenceInsightsCard S={S} />}
     {/* Beginner to Elite for the main lifts (lib/strength-level.js); hidden without a weigh-in. */}
     {workouts.length > 0 && on('strength') && <StrengthLevelsCard S={S} />}
+    {on('health') && <BiometricRecoveryCard S={S} />}
     {!effortOn && timeCard && <ExerciseTimeCard S={S} />}
     {!bodyOn && statsLinks}
     </section>
